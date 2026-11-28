@@ -8,7 +8,7 @@ import GhlHubPublishingAccounts from "./GhlHubPublishingAccounts.jsx";
 import { publishingProviderRegistry } from "../lib/publishing/PublishingProviderRegistry.js";
 import { effectivePublishingDraftStatus, isActivePublishingQueueDraft, isPublishingDraftNeedsAttention, isScheduledPublishingStatus, PUBLISHING_PROVIDER_IDS, PUBLISHING_STATUS } from "../lib/publishing/publishingTypes.js";
 import { zernioEngagementEntitlement } from "../lib/publishing/zernioEntitlements.js";
-import { publishingComposerValues, publishingDraftUpdateFromComposer, publishingScheduleIssue, queueEditSelection } from "../lib/publishing/publishingComposer.js";
+import { draftMediaFields, orderedDraftMedia, publishingComposerValues, publishingDraftUpdateFromComposer, publishingScheduleIssue, queueEditSelection } from "../lib/publishing/publishingComposer.js";
 import { publishingCalendarActions, publishingCalendarDateTime, publishingCalendarDetails, publishingScheduledEditPolicy } from "../lib/publishing/publishingCalendar.js";
 import { clockPartsFromTime, resolvedScheduleTimeZone, scheduleFieldsForInstant, scheduledForFromFields, timeFromClockParts } from "../lib/publishing/scheduleTime.js";
 import { getZernioConnectionOption, ZERNIO_CONNECTION_CATALOG } from "../lib/publishing/zernioConnectionCatalog.js";
@@ -22,7 +22,7 @@ import { withTimeout } from "../lib/publishing/boundedRequest.js";
 const REMOTE_HISTORY_TIMEOUT_MS = 15000;
 import { publishingLibraryAssets } from "../lib/publishing/publishingLibraryAssets.js";
 import { attachmentFromLibraryAsset, draftAttachmentAvailability, libraryPickerEntries } from "../lib/publishing/publishingLibraryPicker.js";
-import { publishingDraftMediaAsset, publishingQueueCard, publishingQueueMedia, publishingSaveAvailability } from "../lib/publishing/publishingQueueCard.js";
+import { publishingQueueCard, publishingQueueMedia, publishingSaveAvailability } from "../lib/publishing/publishingQueueCard.js";
 import { publishingDuplicateSource, publishingNextAvailableSlot, publishingScheduleConfirmation, publishingSlotLabel, publishingSlotReservation, publishingTakenSlotKeys, publishingUpcomingSlots, publishingWeekScheduleSummary } from "../lib/publishing/publishingWeeklySlots.js";
 import { useActiveCampaign } from "../lib/campaigns/CampaignContext.js";
 import {
@@ -366,6 +366,8 @@ export default function PublishingStudio() {
   const [accounts, setAccounts] = useState([]);
   const [engagementEntitlement, setEngagementEntitlement] = useState(() => zernioEngagementEntitlement([]));
   const [providerId, setProviderId] = useState(PUBLISHING_PROVIDER_IDS.MUAPI);
+  const [hubDestinations, setHubDestinations] = useState({ loading: true, accounts: [], error: null });
+  const [previewMediaId, setPreviewMediaId] = useState(null);
   const [accountsError, setAccountsError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -664,7 +666,9 @@ export default function PublishingStudio() {
   const focusedComposerValues = focusedDraft ? publishingComposerValues(focusedDraft, draftEdits[focusedDraft.id]) : null;
   // The live Library record is preferred for the preview, so a draft keeps showing its media even when only the
   // stored asset id survived; the draft's own snapshot remains the fallback.
-  const focusedPreviewAsset = focusedComposerValues ? publishingDraftMediaAsset(focusedComposerValues, assets) : null;
+  const focusedMedia = focusedComposerValues ? orderedDraftMedia(focusedComposerValues, assets) : [];
+  const previewItem = focusedMedia.find((item, index) => (item.id || index) === previewMediaId) || focusedMedia[0];
+  const focusedPreviewAsset = previewItem?.asset;
   // Saving is gated on real changes, so a Queue or composer save can never re-submit an unchanged post to
   // the provider, and the label states whether the provider or only the local draft is being written.
   const focusedSaveAction = publishingSaveAvailability(
@@ -673,8 +677,32 @@ export default function PublishingStudio() {
     focusedDraft ? scheduledEditPolicy(focusedDraft) : {},
   );
   const focusedHasPendingEdits = focusedSaveAction.hasPendingEdits;
-  const focusedMediaAssetId = String(focusedComposerValues?.assetIds?.[0] || focusedComposerValues?.assets?.[0]?.id || "");
   const focusedAttachment = focusedDraft ? draftAttachmentAvailability(focusedComposerValues, assets, { authoritative: !libraryDegraded }) : null;
+  const showHubDestination = Boolean(focusedDraft && (focusedDraft.id.startsWith("mcp-")
+    || focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB));
+  const allowCarousel = showHubDestination || (!focusedDraft && providerId === PUBLISHING_PROVIDER_IDS.GHL_HUB);
+  const hubInstagramAccounts = accountsForPlatform(hubDestinations.accounts, "instagram");
+  const focusedHubAccountId = focusedDraft?.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB
+    ? focusedComposerValues.accountIds.instagram || "" : "";
+  const focusedGhlDestinationMissing = focusedDraft?.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB
+    && publishingScheduleIssue(focusedDraft, hubDestinations.accounts, providerPlatformId, draftEdits[focusedDraft.id]);
+  const focusedPreviewAccount = focusedComposerValues?.platforms.map(platform => {
+    const selected = focusedComposerValues.accountIds[platform] || focusedComposerValues.platformOverrides[platform]?.accountId;
+    const available = focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB ? hubDestinations.accounts : accounts;
+    return accountsForPlatform(available, platform).find(account => String(account.id) === String(selected)
+      && accountProvider(account) === focusedDraft.provider);
+  }).find(Boolean);
+  useEffect(() => {
+    if (activeView !== "create" || !showHubDestination) return;
+    let active = true;
+    setHubDestinations({ loading: true, accounts: [], error: null });
+    publishingProviderRegistry.get(PUBLISHING_PROVIDER_IDS.GHL_HUB).getConnectedAccounts().then(accounts => {
+      if (active) setHubDestinations({ loading: false, accounts, error: null });
+    }).catch(error => {
+      if (active) setHubDestinations({ loading: false, accounts: [], error });
+    });
+    return () => { active = false; };
+  }, [activeView, showHubDestination]);
   const nextScheduled = useMemo(() => scheduled.filter((draft) => draft.scheduledAt)
     .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())[0] || null, [scheduled]);
   // Weekly planning stays read-only: the summary and the suggestions are derived from the drafts this browser
@@ -819,9 +847,33 @@ export default function PublishingStudio() {
     setNotice({ tone: "neutral", text: "Editing saved draft. Save Draft to update this queue item." });
   };
 
-  // Selecting Library media replaces this post's existing attachment through a single update, so the stored
-  // asset record and the id the provider resolves can never drift apart, and the same asset is never
-  // attached twice.
+  const setDraftMedia = (draftId, items) => {
+    const base = drafts.find(draft => draft.id === draftId);
+    setDraftEdits(current => ({
+      ...current,
+      [draftId]: { ...(current[draftId] || { base }), ...draftMediaFields(items) },
+    }));
+  };
+
+  const appendCarouselMedia = (draftId, nextAssets) => {
+    const next = [...focusedMedia];
+    for (const asset of nextAssets) {
+      const id = String(asset.assetId || asset.id);
+      if (!next.some(item => item.id === id)) next.push({ id, asset });
+    }
+    if (next.length > 10) throw new Error("GoHighLevel supports up to 10 media items per Instagram post.");
+    setDraftMedia(draftId, next);
+    setPreviewMediaId(String(nextAssets[0].assetId || nextAssets[0].id));
+  };
+
+  const moveDraftMedia = (index, offset) => {
+    const next = [...focusedMedia];
+    const newIndex = index + offset;
+    if (newIndex < 0 || newIndex >= next.length) return;
+    [next[index], next[newIndex]] = [next[newIndex], next[index]];
+    setDraftMedia(focusedDraft.id, next);
+  };
+
   const attachLibraryMedia = (asset) => {
     if (!asset) return;
     if (!focusedDraft) {
@@ -831,6 +883,11 @@ export default function PublishingStudio() {
     }
     let attachment;
     try {
+      if (allowCarousel) {
+        appendCarouselMedia(focusedDraft.id, [asset]);
+        setLibraryPickerOpen(false);
+        return;
+      }
       attachment = attachmentFromLibraryAsset(asset, { assets: focusedComposerValues?.assets, assetIds: focusedComposerValues?.assetIds });
     } catch (error) {
       setNotice({ tone: "error", text: error.message || "Unable to attach this media." });
@@ -847,31 +904,34 @@ export default function PublishingStudio() {
     });
   };
 
-  const removeDraftMedia = (draft) => {
-    updateDraftEdit(draft.id, "assets", []);
-    updateDraftEdit(draft.id, "assetIds", []);
-  };
-
   const attachLocalMedia = async (event) => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files || []);
     event.target.value = "";
-    if (!file || uploadingMedia) return;
+    if (!files.length || uploadingMedia) return;
+    if (allowCarousel && focusedMedia.length + files.length > 10) {
+      setNotice({ tone: "error", text: "GoHighLevel supports up to 10 media items per Instagram post." });
+      return;
+    }
     setUploadingMedia(true);
     setNotice(null);
     try {
-      const body = new FormData();
-      body.append("file", file);
-      const response = await fetch("/api/publishing/media", { method: "POST", credentials: "include", body });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.asset) throw new Error(result.error || "Unable to upload media.");
+      const uploaded = [];
+      for (const file of files) {
+        const body = new FormData();
+        body.append("file", file);
+        const response = await fetch("/api/publishing/media", { method: "POST", credentials: "include", body });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.asset) throw new Error(result.error || "Unable to upload media.");
+        uploaded.push(result.asset);
+        if (focusedDraft && allowCarousel) appendCarouselMedia(focusedDraft.id, uploaded);
+      }
       if (focusedDraft) {
-        updateDraftEdit(focusedDraft.id, "assets", [result.asset]);
-        updateDraftEdit(focusedDraft.id, "assetIds", [result.asset.id]);
+        if (!allowCarousel) setDraftMedia(focusedDraft.id, [{ id: uploaded[0].id, asset: uploaded[0] }]);
       } else {
-        const draft = await persistDraftAction(center => center.createDraft({ assets: [result.asset], assetIds: [result.asset.id] }));
+        const draft = await persistDraftAction(center => center.createDraft({ assets: uploaded, assetIds: uploaded.map(asset => asset.id) }));
         setFocusedDraftId(draft.id);
       }
-      setNotice({ tone: "success", text: `${file.name} attached to this post.` });
+      setNotice({ tone: "success", text: files.length === 1 ? `${files[0].name} attached to this post.` : `${files.length} media items attached.` });
       await reload();
     } catch (error) {
       setNotice({ tone: "error", text: error.message || "Unable to attach media." });
@@ -946,13 +1006,33 @@ export default function PublishingStudio() {
     } finally { setBusyId(null); }
   };
 
-  const saveDraftDestinations = async (draft, platforms, accountIds, platformOverrides) => {
+  const saveDraftDestinations = async (draft, platforms, accountIds, platformOverrides, publishingProvider) => {
     const base = draftEdits[draft.id]?.base || draft;
     const saved = await persistDraftAction(center =>
-      center.updateDraftPlatforms(draft.id, platforms, { accountIds, platformOverrides }), base);
+      center.updateDraftPlatforms(draft.id, platforms, { accountIds, platformOverrides, publishingProvider }), base);
     setDraftEdits(current => current[draft.id]
       ? { ...current, [draft.id]: { ...current[draft.id], base: saved } }
       : current);
+    setDrafts(current => current.map(item => item.id === saved.id ? saved : item));
+  };
+
+  const selectHubInstagram = async (draft, id) => {
+    const account = hubInstagramAccounts.find(item => item.id === id);
+    if (!account) return;
+    const provider = publishingProviderRegistry.get(PUBLISHING_PROVIDER_IDS.GHL_HUB);
+    const alreadyGhl = draft.provider === provider.id;
+    const platforms = [...new Set([...(alreadyGhl ? draft.platforms : []), "instagram"])];
+    const accountIds = { ...(alreadyGhl ? draft.accountIds : {}), instagram: account.id };
+    const platformOverrides = { ...(alreadyGhl ? draft.platformOverrides : {}), instagram: { accountId: account.id, accountName: account.name } };
+    setBusyId(draft.id);
+    try {
+      await saveDraftDestinations(draft, platforms, accountIds, platformOverrides, provider);
+      setNotice({ tone: "success", text: `${account.username || account.name} selected for Instagram.` });
+    } catch (error) {
+      setNotice({ tone: "error", text: error.message || "Unable to select this Instagram account." });
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const togglePlatform = async (draft, platform) => {
@@ -1513,7 +1593,7 @@ export default function PublishingStudio() {
       {activeView === "create" && (
         <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)] lg:items-start">
           <WorkspaceSection title="Post Composer" description="Write a post, attach an image or video, then choose a destination.">
-            <div className="mb-4 flex flex-wrap gap-2"><input ref={uploadInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,video/mpeg,video/x-msvideo" onChange={attachLocalMedia} className="sr-only" aria-label="Choose image or video to attach" /><SecondaryButton type="button" disabled={uploadingMedia} onClick={() => uploadInputRef.current?.click()} className="min-h-9 px-4 py-2 text-xs">{uploadingMedia ? "Uploading media..." : "Upload/Attach Media"}</SecondaryButton><SecondaryButton type="button" aria-expanded={libraryPickerOpen} onClick={() => setLibraryPickerOpen((open) => !open)} className="min-h-9 px-4 py-2 text-xs">Choose from Library</SecondaryButton></div>
+            <div className="mb-4 flex flex-wrap gap-2"><input ref={uploadInputRef} type="file" multiple={allowCarousel} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,video/mpeg,video/x-msvideo" onChange={attachLocalMedia} className="sr-only" aria-label="Choose media to attach" /><SecondaryButton type="button" disabled={uploadingMedia} onClick={() => uploadInputRef.current?.click()} className="min-h-9 px-4 py-2 text-xs">{uploadingMedia ? "Uploading media..." : "Upload/Attach Media"}</SecondaryButton><SecondaryButton type="button" aria-expanded={libraryPickerOpen} onClick={() => setLibraryPickerOpen((open) => !open)} className="min-h-9 px-4 py-2 text-xs">Choose from Library</SecondaryButton></div>
             {libraryPickerOpen && (
               <div className="mb-4 rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-black/10 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1530,7 +1610,7 @@ export default function PublishingStudio() {
                         {entry.fileName === entry.title ? null : <p className="mt-0.5 truncate text-[9px] text-[var(--ms-color-text-muted)]">{entry.fileName}</p>}
                         <div className="mt-2 flex items-center justify-between gap-2">
                           <StatusBadge>{entry.mediaType}</StatusBadge>
-                          <SecondaryButton type="button" onClick={() => attachLibraryMedia(entry.asset)} className="min-h-8 px-3 py-2 text-[10px]">{focusedMediaAssetId === entry.id ? "Attached" : focusedDraft ? "Replace" : "Attach"}</SecondaryButton>
+                          <SecondaryButton type="button" disabled={focusedMedia.some(item => item.id === entry.id) || uploadingMedia} onClick={() => attachLibraryMedia(entry.asset)} className="min-h-8 px-3 py-2 text-[10px]">{focusedMedia.some(item => item.id === entry.id) ? "Attached" : allowCarousel ? "Add media" : focusedDraft ? "Replace" : "Attach"}</SecondaryButton>
                         </div>
                       </div>
                     ))}
@@ -1543,15 +1623,35 @@ export default function PublishingStudio() {
               <div className="space-y-5">
                 <div className="rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-black/10 p-4">
                   <div className="flex items-center justify-between gap-3"><div><p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Selected creative</p><p className="mt-1 text-sm font-semibold">{assetTitle(focusedPreviewAsset) || focusedDraft.title || "Untitled draft"}</p></div><StatusBadge>{focusedDraft.status}</StatusBadge></div>
-                  {focusedPreviewAsset ? <div className="mt-3 h-20 w-32 overflow-hidden rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-black/20"><QueueMediaThumbnail media={publishingQueueMedia(focusedPreviewAsset)} /></div> : null}
-                  <div className="mt-3 flex items-center gap-3 text-[10px] text-[var(--ms-color-text-muted)]"><span>{focusedAttachment?.assetIds?.length ? `${focusedAttachment.assetIds.length} ${focusedAttachment.assetIds.length === 1 ? "media item" : "media items"} attached` : "No media attached"}</span>{focusedAttachment?.assetIds?.length ? <button type="button" onClick={() => removeDraftMedia(focusedDraft)} className="font-semibold text-[var(--ms-color-error)] hover:text-white">Remove media</button> : null}<button type="button" onClick={() => setLibraryPickerOpen(true)} className="font-semibold text-[var(--ms-color-pink-primary)] hover:text-white">Replace media</button></div>{focusedAttachment?.unavailable ? <p role="alert" className="mt-3 text-[10px] leading-5 text-[var(--ms-color-warning)]">This post's media is no longer in your Creative Library. Choose replacement media before publishing or scheduling.</p> : null}
+                  <p className="mt-3 text-xs text-[var(--ms-color-text-secondary)]">{focusedMedia.length ? focusedMedia.length + " media attached" : "No media attached"}</p>
+                  {focusedMedia.length > 0 && <ol aria-label="Attached media in publishing order" className="mt-2 grid gap-2">
+                    {focusedMedia.map(({ id, asset }, index) => <li key={id || index} className="flex flex-wrap items-center gap-2 rounded border border-[var(--ms-color-border-subtle)] p-2">
+                      <button type="button" aria-pressed={previewItem === focusedMedia[index]} aria-label={"Preview media " + (index + 1)} onClick={() => setPreviewMediaId(id || index)} className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-black/20 ring-[var(--ms-color-gold-primary)] aria-pressed:ring-2 focus-visible:ring-2">{publishingQueueMedia(asset)?.imageUrl ? <img src={publishingQueueMedia(asset).imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon type="asset" />}</button>
+                      <span className="min-w-0 flex-1 text-xs"><span className="block truncate">{index + 1}. {asset ? assetTitle(asset) : "Preview unavailable"}</span>{index === 0 && focusedMedia.length > 1 ? <span className="text-[var(--ms-color-text-muted)]">Cover</span> : null}</span>
+                      <div className="flex gap-1">
+                        {focusedMedia.length > 1 && <><SecondaryButton type="button" aria-label={"Move media " + (index + 1) + " earlier"} disabled={index === 0 || uploadingMedia} onClick={() => moveDraftMedia(index, -1)} className="min-h-9 px-2 text-xs">↑</SecondaryButton><SecondaryButton type="button" aria-label={"Move media " + (index + 1) + " later"} disabled={index === focusedMedia.length - 1 || uploadingMedia} onClick={() => moveDraftMedia(index, 1)} className="min-h-9 px-2 text-xs">↓</SecondaryButton></>}
+                        <SecondaryButton type="button" aria-label={"Remove media " + (index + 1)} disabled={uploadingMedia} onClick={() => setDraftMedia(focusedDraft.id, focusedMedia.filter((_, itemIndex) => itemIndex !== index))} className="min-h-9 px-2 text-xs">Remove</SecondaryButton>
+                      </div>
+                    </li>)}
+                  </ol>}
+                  {focusedAttachment?.unavailable && focusedMedia.some(item => !item.asset) ? <p role="alert" className="mt-3 text-xs text-[var(--ms-color-text-warning)]">Some previews are unavailable. The media IDs remain attached.</p> : null}
                 </div>
-                <fieldset><legend className="mb-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Choose accounts</legend>{scheduledEditPolicy(focusedDraft).scheduledOnProvider ? <p className="mb-2 text-[10px] leading-5 text-[var(--ms-color-gold-muted)]">{scheduledEditPolicy(focusedDraft).canEditContent ? "This post is already scheduled. Saving sends the change to your provider, and destinations stay locked while it is scheduled." : "This post is already scheduled and cannot be edited in place. Cancel the schedule to change it."}</p> : null}<div className="flex flex-wrap gap-2">{platformOptions.map((platform) => { const checked = focusedComposerValues.platforms.includes(platform.id); const account = accountForPlatform(accounts, platform.id); const disabled = !scheduledEditPolicy(focusedDraft).canChangeDestinations || !platform.enabled || (!checked && !account); return <label key={platform.id} className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-semibold transition ${disabled ? "cursor-not-allowed opacity-45" : "cursor-pointer"} ${checked ? "border-[var(--ms-color-pink-primary)] bg-[rgba(232,32,112,0.12)] text-white" : "border-[var(--ms-color-border-subtle)] bg-black/10 text-[var(--ms-color-text-secondary)]"}`} title={!platform.enabled ? `${platform.label} is not available yet.` : !account ? `Connect ${platform.label} before selecting.` : ""}><input type="checkbox" checked={checked} disabled={disabled} onChange={() => togglePlatform(focusedDraft, platform.id)} className="sr-only" />{platform.label}</label>; })}</div>{focusedComposerValues.platforms.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">{focusedComposerValues.platforms.map((platform) => { const option = platformOptions.find((item) => item.id === platform); const platformAccounts = accountsForPlatform(accounts, platform); const selectedAccount = focusedComposerValues.accountIds?.[platform] || focusedComposerValues.platformOverrides?.[platform]?.accountId || ""; return <label key={platform} className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">{option?.label || platform} account</span><select value={selectedAccount} disabled={!scheduledEditPolicy(focusedDraft).canChangeDestinations} onChange={(event) => selectAccount(focusedDraft, platform, event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]"><option value="">Choose connected account</option>{platformAccounts.map((account) => <option key={account.id} value={account.id}>{account.name || account.username || account.id}</option>)}</select></label>; })}</div>}</fieldset>
+                {showHubDestination && <label className="block">
+                  <span className="text-xs font-semibold">Instagram account via MavenSync Hub / GoHighLevel</span>
+                  <select value={focusedHubAccountId} disabled={hubDestinations.loading || !hubInstagramAccounts.length || busyId === focusedDraft.id || Boolean(focusedDraft.providerJobId) || !scheduledEditPolicy(focusedDraft).canChangeDestinations} onChange={event => void selectHubInstagram(focusedDraft, event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white focus-visible:border-[var(--ms-color-gold-primary)]">
+                    <option value="" disabled>{hubDestinations.loading ? "Loading Instagram accounts…" : "Choose one Instagram account"}</option>
+                    {hubInstagramAccounts.map(account => <option key={account.id} value={account.id}>{account.username && !/\s/.test(account.username) ? "@" + String(account.username).replace(/^@/, "") : account.name}</option>)}
+                  </select>
+                  {hubDestinations.error && <span role="alert" className="mt-1 block text-xs text-[var(--ms-color-error)]">{hubDestinations.error.message}</span>}
+                  {!hubDestinations.loading && !hubDestinations.error && !hubInstagramAccounts.length && <span className="mt-1 block text-xs text-[var(--ms-color-text-secondary)]">No eligible Instagram accounts found in Hub.</span>}
+                  {focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && <span className="mt-1 block text-xs text-[var(--ms-color-text-secondary)]">Create an unscheduled GHL draft here, then schedule it in GoHighLevel.</span>}
+                </label>}
+                {focusedDraft.provider === providerId && (focusedDraft.provider !== PUBLISHING_PROVIDER_IDS.GHL_HUB || !focusedComposerValues.platforms.includes("instagram")) && <fieldset><legend className="mb-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Choose accounts</legend>{scheduledEditPolicy(focusedDraft).scheduledOnProvider ? <p className="mb-2 text-[10px] leading-5 text-[var(--ms-color-gold-muted)]">{scheduledEditPolicy(focusedDraft).canEditContent ? "This post is already scheduled. Saving sends the change to your provider, and destinations stay locked while it is scheduled." : "This post is already scheduled and cannot be edited in place. Cancel the schedule to change it."}</p> : null}<div className="flex flex-wrap gap-2">{platformOptions.map((platform) => { const checked = focusedComposerValues.platforms.includes(platform.id); const account = accountForPlatform(accounts, platform.id); const disabled = !scheduledEditPolicy(focusedDraft).canChangeDestinations || !platform.enabled || (!checked && !account); return <label key={platform.id} className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-semibold transition ${disabled ? "cursor-not-allowed opacity-45" : "cursor-pointer"} ${checked ? "border-[var(--ms-color-pink-primary)] bg-[rgba(232,32,112,0.12)] text-white" : "border-[var(--ms-color-border-subtle)] bg-black/10 text-[var(--ms-color-text-secondary)]"}`} title={!platform.enabled ? `${platform.label} is not available yet.` : !account ? `Connect ${platform.label} before selecting.` : ""}><input type="checkbox" checked={checked} disabled={disabled} onChange={() => togglePlatform(focusedDraft, platform.id)} className="sr-only" />{platform.label}</label>; })}</div>{focusedComposerValues.platforms.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">{focusedComposerValues.platforms.map((platform) => { const option = platformOptions.find((item) => item.id === platform); const platformAccounts = accountsForPlatform(accounts, platform); const selectedAccount = focusedComposerValues.accountIds?.[platform] || focusedComposerValues.platformOverrides?.[platform]?.accountId || ""; return <label key={platform} className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">{option?.label || platform} account</span><select value={selectedAccount} disabled={!scheduledEditPolicy(focusedDraft).canChangeDestinations} onChange={(event) => selectAccount(focusedDraft, platform, event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]"><option value="">Choose connected account</option>{platformAccounts.map((account) => <option key={account.id} value={account.id}>{account.name || account.username || account.id}</option>)}</select></label>; })}</div>}</fieldset>}
                 <div className="space-y-3 border-t border-[var(--ms-color-border-subtle)] pt-4"><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Title</span><input value={draftField(focusedDraft, "title")} onChange={(event) => updateDraftEdit(focusedDraft.id, "title", event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Optional post title" /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Caption</span><textarea value={draftField(focusedDraft, "caption")} onChange={(event) => updateDraftEdit(focusedDraft.id, "caption", event.target.value)} className="mt-2 min-h-28 w-full resize-y rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 py-3 text-xs leading-5 text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Write the caption for this post." /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">First Comment (optional)</span><textarea value={draftField(focusedDraft, "firstComment")} onChange={(event) => updateDraftEdit(focusedDraft.id, "firstComment", event.target.value)} className="mt-2 min-h-20 w-full resize-y rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 py-3 text-xs leading-5 text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Optional first comment posted after publishing. Used by Instagram, Facebook, LinkedIn, Threads, and YouTube." /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Hashtags</span><input value={draftField(focusedDraft, "hashtags")} onChange={(event) => updateDraftEdit(focusedDraft.id, "hashtags", event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="launch, product, campaign" /></label></div>
                  <div className="border-t border-[var(--ms-color-border-subtle)] pt-4">
                    <div className="mb-3"><WeeklyPlanPanel summary={composerWeekSummary} nextFreeSlot={scheduledEditPolicy(focusedDraft).scheduledOnProvider ? null : nextFreeSlot} scheduledNote={scheduledEditPolicy(focusedDraft).scheduledOnProvider ? "This post already holds an existing schedule. Use Reschedule to move it." : null} onUseNextSlot={() => applyNextSlot(focusedDraft)} /></div>
                    {scheduledEditPolicy(focusedDraft).scheduledOnProvider ? <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--ms-radius-card-small)] border border-[rgba(212,168,88,0.24)] bg-[rgba(212,168,88,0.06)] px-3 py-2"><StatusBadge tone="gold">Scheduled {readableDate(focusedDraft.scheduledAt, true)}{focusedDraft.timezone ? ` · ${focusedDraft.timezone}` : ""}</StatusBadge>{isScheduledPublishingStatus(draftStatus(focusedDraft)) && focusedDraft.providerJobId ? <><SecondaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id} onClick={() => openSchedule(focusedDraft)} className="min-h-8 px-3 py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-40">Reschedule</SecondaryButton><SecondaryButton type="button" disabled={busyId === `cancel:${focusedDraft.id}` || busyId === `delete:${focusedDraft.id}`} onClick={() => void cancelScheduledDraft(focusedDraft)} className="min-h-8 px-3 py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-40">{busyId === `cancel:${focusedDraft.id}` ? "Cancelling..." : "Cancel Scheduled Post"}</SecondaryButton></> : null}</div> : null}
-                   <div className="flex flex-wrap gap-2">{focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && <SecondaryButton type="button" disabled={busyId === focusedDraft.id || Boolean(focusedDraft.providerJobId)} onClick={() => void sendGhlDraft(focusedDraft)}>Approve &amp; Create GHL Draft</SecondaryButton>}<PrimaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id || focusedDraft.platforms.length === 0 || !scheduledEditPolicy(focusedDraft).canPublishNow} title={!scheduledEditPolicy(focusedDraft).canPublishNow ? "Already scheduled in Maven Social. Reschedule or cancel it instead of publishing another copy." : undefined} onClick={() => publishDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Publish Now</PrimaryButton><SecondaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id} onClick={() => openSchedule(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Schedule</SecondaryButton><SecondaryButton type="button" disabled={focusedSaveAction.disabled || busyId === focusedDraft.id} title={focusedSaveAction.reason} onClick={() => void saveDraftEdits(focusedDraft, { returnToQueue: true })} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">{focusedSaveAction.label}</SecondaryButton><SecondaryButton type="button" onClick={() => duplicateDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs">Duplicate</SecondaryButton><SecondaryButton type="button" disabled={busyId === focusedDraft.id || !publishingProviderRegistry.get(focusedDraft.provider).supportsCapability("schedulePost")} title="Creates a fresh unscheduled copy with the next free slot filled in. Nothing is scheduled until you confirm." onClick={() => void duplicateForNextSlot(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Duplicate for Next Slot</SecondaryButton><SecondaryButton type="button" onClick={goToQueue} className="min-h-10 px-4 py-2 text-xs">Back to Queue</SecondaryButton><button type="button" disabled={busyId === `delete:${focusedDraft.id}` || busyId === `cancel:${focusedDraft.id}`} title={focusedDraft.providerJobId && isScheduledPublishingStatus(draftStatus(focusedDraft)) ? "Cancels the Maven Social schedule first, then deletes the draft" : "Deletes this unscheduled draft"} onClick={() => void deleteDraft(focusedDraft)} className="min-h-10 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-[var(--ms-color-error)] disabled:cursor-not-allowed disabled:opacity-40">{busyId === `delete:${focusedDraft.id}` ? "Deleting..." : "Delete Draft"}</button></div>
+                   <div className="flex flex-wrap gap-2">{focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && <SecondaryButton type="button" disabled={busyId === focusedDraft.id || uploadingMedia || Boolean(focusedDraft.providerJobId) || Boolean(focusedGhlDestinationMissing) || (focusedDraft.platforms.includes("instagram") && !focusedMedia.length)} onClick={() => void sendGhlDraft(focusedDraft)}>Approve &amp; Create GHL Draft</SecondaryButton>}<PrimaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id || focusedDraft.platforms.length === 0 || !scheduledEditPolicy(focusedDraft).canPublishNow} title={!scheduledEditPolicy(focusedDraft).canPublishNow ? "Already scheduled in Maven Social. Reschedule or cancel it instead of publishing another copy." : undefined} onClick={() => publishDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Publish Now</PrimaryButton><SecondaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id} onClick={() => openSchedule(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Schedule</SecondaryButton><SecondaryButton type="button" disabled={focusedSaveAction.disabled || busyId === focusedDraft.id} title={focusedSaveAction.reason} onClick={() => void saveDraftEdits(focusedDraft, { returnToQueue: true })} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">{focusedSaveAction.label}</SecondaryButton><SecondaryButton type="button" onClick={() => duplicateDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs">Duplicate</SecondaryButton><SecondaryButton type="button" disabled={busyId === focusedDraft.id || !publishingProviderRegistry.get(focusedDraft.provider).supportsCapability("schedulePost")} title="Creates a fresh unscheduled copy with the next free slot filled in. Nothing is scheduled until you confirm." onClick={() => void duplicateForNextSlot(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Duplicate for Next Slot</SecondaryButton><SecondaryButton type="button" onClick={goToQueue} className="min-h-10 px-4 py-2 text-xs">Back to Queue</SecondaryButton><button type="button" disabled={busyId === `delete:${focusedDraft.id}` || busyId === `cancel:${focusedDraft.id}`} title={focusedDraft.providerJobId && isScheduledPublishingStatus(draftStatus(focusedDraft)) ? "Cancels the Maven Social schedule first, then deletes the draft" : "Deletes this unscheduled draft"} onClick={() => void deleteDraft(focusedDraft)} className="min-h-10 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-[var(--ms-color-error)] disabled:cursor-not-allowed disabled:opacity-40">{busyId === `delete:${focusedDraft.id}` ? "Deleting..." : "Delete Draft"}</button></div>
                    <p className="mt-2 text-[10px] leading-5 text-[var(--ms-color-text-muted)]">{focusedHasPendingEdits ? "You have unsaved changes. " : "No unsaved changes. "}{scheduledEditPolicy(focusedDraft).scheduledOnProvider ? `Update Scheduled Post sends your changes to ${publishingProviderRegistry.get(focusedDraft.provider).name}; Reschedule or Cancel Scheduled Post change the delivery itself.` : "Save Draft keeps this post editable for later, Schedule sends it to your provider at the time you choose, and Publish Now posts it immediately."}</p>
                  </div>
                  {scheduleDraftId === focusedDraft.id && <div className="flex flex-wrap items-end gap-3 rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-black/10 p-3">{scheduleIssueForDraft(focusedDraft) && <p role="alert" className="w-full text-[10px] text-[var(--ms-color-warning)]">{scheduleIssueForDraft(focusedDraft)}</p>}<ScheduleControls date={scheduleDate} time={scheduleTime} timezone={scheduleTimezone} onDateChange={setScheduleDate} onTimeChange={setScheduleTime} onTimezoneChange={setScheduleTimezone} labelPrefix="Schedule" /><SlotSuggestions slots={weeklySlots} onPick={applySlot} labelPrefix="Next free slots in this timezone" note={WEEKLY_SLOT_NOTE} /><SecondaryButton type="button" disabled={busyId === focusedDraft.id} onClick={() => scheduleDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs">{busyId === focusedDraft.id ? "Scheduling..." : "Confirm Schedule"}</SecondaryButton><button type="button" onClick={() => setScheduleDraftId(null)} className="min-h-10 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-white">Cancel</button></div>}
@@ -1560,7 +1660,7 @@ export default function PublishingStudio() {
              ) : <div className="space-y-5"><WeeklyPlanPanel summary={composerWeekSummary} nextFreeSlot={nextFreeSlot} /><EmptyState title="Start a new post" description="Write a post, upload an image or video, or choose existing creative work." icon={<Icon type="asset" />} action={<div className="flex flex-wrap justify-center gap-2"><PrimaryButton type="button" onClick={createBlankDraft} className="min-h-9 px-4 py-2 text-xs">Create Post</PrimaryButton><SecondaryButton type="button" onClick={() => router.push(libraryPublishPath)} className="min-h-9 px-4 py-2 text-xs">Choose from Creative Library <Icon type="arrow" size={13} /></SecondaryButton></div>} /></div>}
           </WorkspaceSection>
           <WorkspaceSection title="Live Preview" description="A quiet preview of the selected post and destination.">
-            {focusedDraft ? <WorkspaceCard className="overflow-hidden p-0"><div className="flex items-center gap-3 border-b border-[var(--ms-color-border-subtle)] p-4"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-[rgba(232,32,112,0.14)] text-xs font-semibold text-[var(--ms-color-pink-primary)]">{(accounts.find((account) => focusedDraft.platforms.includes(account.platform))?.name || "Y").charAt(0).toUpperCase()}</span><div className="min-w-0"><p className="truncate text-xs font-semibold">{accounts.find((account) => focusedDraft.platforms.includes(account.platform))?.name || "Your connected account"}</p><p className="mt-0.5 text-[9px] text-[var(--ms-color-text-muted)]">{platformOptions.find((platform) => focusedDraft.platforms.includes(platform.id))?.label || "Selected destination"}</p></div></div><div className="aspect-square bg-black/20">{focusedPreviewAsset ? <QueueMediaThumbnail media={publishingQueueMedia(focusedPreviewAsset)} eager /> : <div className="flex h-full items-center justify-center text-xs text-[var(--ms-color-text-muted)]">No media selected</div>}</div><div className="space-y-2 p-4"><p className="whitespace-pre-wrap text-xs leading-5 text-[var(--ms-color-text-secondary)]">{draftField(focusedDraft, "caption") || "Your caption will appear here."}</p>{draftField(focusedDraft, "hashtags") && <p className="text-[10px] text-[var(--ms-color-pink-primary)]">{draftField(focusedDraft, "hashtags")}</p>}{draftField(focusedDraft, "firstComment") && <p className="text-[10px] text-[var(--ms-color-text-muted)]"><span className="font-semibold uppercase tracking-[0.1em]">First comment:</span> {draftField(focusedDraft, "firstComment")}</p>}</div></WorkspaceCard> : <div className="flex min-h-[360px] flex-col items-center justify-center rounded-[var(--ms-radius-card)] border border-dashed border-[var(--ms-color-border-emphasized)] bg-black/10 px-6 text-center"><span className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgba(212,168,88,0.08)] text-[var(--ms-color-gold-primary)]"><Icon type="asset" /></span><h3 className="mt-4 text-sm font-semibold">Your post preview will appear here</h3><p className="mt-2 max-w-xs text-xs leading-5 text-[var(--ms-color-text-muted)]">Choose an asset and destination to see the caption, account, and media together.</p></div>}
+            {focusedDraft ? <WorkspaceCard className="overflow-hidden p-0"><div className="flex items-center gap-3 border-b border-[var(--ms-color-border-subtle)] p-4"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-[rgba(232,32,112,0.14)] text-xs font-semibold text-[var(--ms-color-pink-primary)]">{((focusedPreviewAccount?.username || focusedPreviewAccount?.name) || "Y").charAt(0).toUpperCase()}</span><div className="min-w-0"><p className="truncate text-xs font-semibold">{(focusedPreviewAccount?.username || focusedPreviewAccount?.name) || "Your connected account"}</p><p className="mt-0.5 text-[9px] text-[var(--ms-color-text-muted)]">{platformOptions.find((platform) => focusedDraft.platforms.includes(platform.id))?.label || "Selected destination"}</p></div></div><div className="aspect-square bg-black/20">{focusedPreviewAsset ? <QueueMediaThumbnail media={publishingQueueMedia(focusedPreviewAsset)} eager /> : <div className="flex h-full items-center justify-center text-xs text-[var(--ms-color-text-muted)]">No media preview</div>}</div><div className="space-y-2 p-4">{focusedMedia.length > 1 && <p aria-live="polite" className="text-xs text-[var(--ms-color-text-muted)]">Preview {focusedMedia.indexOf(previewItem) + 1} of {focusedMedia.length}</p>}<p className="whitespace-pre-wrap text-xs leading-5 text-[var(--ms-color-text-secondary)]">{draftField(focusedDraft, "caption") || "Your caption will appear here."}</p>{draftField(focusedDraft, "hashtags") && <p className="text-[10px] text-[var(--ms-color-pink-primary)]">{draftField(focusedDraft, "hashtags")}</p>}{draftField(focusedDraft, "firstComment") && <p className="text-[10px] text-[var(--ms-color-text-muted)]"><span className="font-semibold uppercase tracking-[0.1em]">First comment:</span> {draftField(focusedDraft, "firstComment")}</p>}</div></WorkspaceCard> : <div className="flex min-h-[360px] flex-col items-center justify-center rounded-[var(--ms-radius-card)] border border-dashed border-[var(--ms-color-border-emphasized)] bg-black/10 px-6 text-center"><span className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgba(212,168,88,0.08)] text-[var(--ms-color-gold-primary)]"><Icon type="asset" /></span><h3 className="mt-4 text-sm font-semibold">Your post preview will appear here</h3><p className="mt-2 max-w-xs text-xs leading-5 text-[var(--ms-color-text-muted)]">Choose an asset and destination to see the caption, account, and media together.</p></div>}
           </WorkspaceSection>
         </div>
       )}

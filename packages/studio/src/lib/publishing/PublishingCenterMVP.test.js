@@ -18,6 +18,36 @@ function createMemoryStorage() {
   };
 }
 
+test("an existing MCP carousel keeps its draft, caption and six ordered assets when one GHL account is selected", async () => {
+  const assetIds = Array.from({ length: 6 }, (_, index) => "asset_" + String(index + 1).repeat(64));
+  const caption = "One Offer. One Home.\n\nAffiliate disclosure: I may earn a commission.";
+  const center = new PublishingCenterMVP({ storage: createMemoryStorage(), publishingProvider: new MuApiPublishingProvider() });
+  const proposalId = "a".repeat(43);
+  center.importCommittedDraft({ proposalId, title: "Instagram Carousel", content: caption, assetIds });
+  const draftId = `mcp-${proposalId}`;
+  const requests = [];
+  const accountId = "da-hq-ig";
+  const provider = new GhlHubPublishingProvider({ fetchFn: async (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) });
+    if (url === "/api/publishing/ghl-media") return Response.json({
+      media: [...assetIds].reverse().map(assetId => ({ assetId, url: `https://cdn.example.test/${assetId}.png`, type: "image/png" })),
+    });
+    return Response.json({ success: true, post: { id: "mock-ghl-draft", status: "draft" } });
+  } });
+  const updated = center.updateDraftPlatforms(draftId, ["instagram"], { publishingProvider: provider, accountIds: { instagram: accountId } });
+  assert.equal(updated.provider, provider.id);
+  assert.equal(updated.id, draftId);
+  assert.equal(updated.caption, caption);
+  assert.equal(center.getDrafts().length, 1);
+  assert.deepEqual(updated.assetIds, assetIds);
+  await provider.sendDraft({ ...updated, assets: [{ id: assetIds[3] }, { id: assetIds[0] }] }, "mock-carousel");
+  assert.deepEqual(requests[0].body.assetIds, assetIds);
+  assert.deepEqual(requests[1].body, {
+    operation: "draft", accountIds: [accountId], content: caption,
+    media: assetIds.map(id => ({ url: `https://cdn.example.test/${id}.png`, type: "image/png" })),
+  });
+});
+
 test("createDraftFromAsset preserves campaign metadata already on the asset", () => {
   const storage = createMemoryStorage();
   const provider = new MuApiPublishingProvider({

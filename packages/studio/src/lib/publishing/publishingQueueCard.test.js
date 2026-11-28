@@ -219,9 +219,10 @@ test('the Queue renders thumbnails, caption previews, and destinations from the 
   const source = fs.readFileSync(new URL('../../components/PublishingStudio.jsx', import.meta.url), 'utf8');
   assert.match(source, /publishingQueueCard\(/);
   const queueCardImport = /import \{([^}]*)\} from "\.\.\/lib\/publishing\/publishingQueueCard\.js";/.exec(source)?.[1] || "";
-  ["publishingDraftMediaAsset", "publishingQueueCard", "publishingQueueMedia", "publishingSaveAvailability"]
+  ["publishingQueueCard", "publishingQueueMedia", "publishingSaveAvailability"]
     .forEach((name) => assert.equal(queueCardImport.includes(name), true, `${name} must be imported by PublishingStudio`));
-  assert.match(source, /<QueueMediaThumbnail media=\{publishingQueueMedia\(focusedPreviewAsset\)\} \/>/);
+  assert.match(source, /<QueueMediaThumbnail media=\{publishingQueueMedia\(focusedPreviewAsset\)\} eager \/>/);
+  assert.match(source, /orderedDraftMedia\(focusedComposerValues, assets\)/);
   assert.match(source, /function QueueMediaThumbnail\(/);
   assert.match(source, /card\.media/);
   assert.match(source, /card\.captionPreview/);

@@ -28,7 +28,7 @@ test("normalizes verified Hub platforms and preserves account IDs exactly", asyn
   assert.equal(request.url, GHL_HUB_ACCOUNTS_URL);
   assert.equal(request.options.credentials, "include");
   assert.deepEqual(accounts.map((account) => [account.id, account.platform]), [
-    ["fb-exact", "facebook"], [17, "instagram"], ["threads-exact", "threads"], ["pin-exact", "pinterest"],
+    ["fb-exact", "facebook"], ["17", "instagram"], ["threads-exact", "threads"], ["pin-exact", "pinterest"],
   ]);
   assert.equal(accounts[0].avatarUrl, "https://cdn.test/fb.png");
   assert.equal(accounts[0].provider, PUBLISHING_PROVIDER_IDS.GHL_HUB);
