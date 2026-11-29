@@ -92,7 +92,7 @@ test("both Publishing Center asset surfaces page twelve at a time and reuse the 
 test("paging keeps selection, thumbnails, and the unloaded video poster wired", () => {
   assert.ok(publishingSource.includes("onClick={() => attachLibraryMedia(entry.asset)}"));
   assert.ok(publishingSource.includes("onClick={() => focusedDraft ? attachLibraryMedia(asset) : createDraft(asset)}"));
-  assert.ok(publishingSource.includes('{focusedMediaAssetId === entry.id ? "Attached" : focusedDraft ? "Replace" : "Attach"}'));
+  assert.ok(publishingSource.includes('{focusedMedia.some(item => item.id === entry.id) ? "Attached" : allowCarousel ? "Add media" : focusedDraft ? "Replace" : "Attach"}'));
   assert.ok(publishingSource.includes("<QueueMediaThumbnail media={publishingQueueMedia(entry.asset)} />"));
   assert.ok(publishingSource.includes("<QueueMediaThumbnail media={publishingQueueMedia(asset)} />"));
   // The viewport gate and the poster-until-played video tile are unchanged by paging.
