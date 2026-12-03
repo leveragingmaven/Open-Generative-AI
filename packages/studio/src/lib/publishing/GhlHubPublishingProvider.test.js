@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { GhlHubPublishingProvider, GHL_HUB_ACCOUNTS_URL } from "./GhlHubPublishingProvider.js";
+import { GhlHubPublishingProvider, GHL_HUB_ACCOUNTS_URL, GHL_HUB_DRAFTS_URL } from "./GhlHubPublishingProvider.js";
 import { PublishingProviderRegistry } from "./PublishingProviderRegistry.js";
 import { PUBLISHING_PROVIDER_IDS } from "./publishingTypes.js";
 import { PostizPublishingProvider, createPostizPayload, normalizePostizIntegration, normalizePostizPublishResponse } from "./PostizPublishingProvider.js";
@@ -227,6 +227,7 @@ test("GHL draft submits reviewed content without publishing or scheduling", asyn
   assert.equal(provider.supportsCapability("schedulePost"), false);
   const post = await provider.sendDraft(draft, "approved:1");
   assert.equal(post.id, "ghl-1");
+  assert.equal(request.url, GHL_HUB_DRAFTS_URL);
   assert.equal(request.options.credentials, "include");
   assert.equal(request.options.headers["Idempotency-Key"], "approved:1");
   assert.deepEqual(JSON.parse(request.options.body), { operation: "draft", content: "Approved copy", accountIds: ["fb-1"], media: [{ url: "https://cdn.test/image.png", type: "image/png" }] });

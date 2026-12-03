@@ -3,6 +3,7 @@ import { PublishingError } from "./publishingErrors.js";
 import { PUBLISHING_PROVIDER_IDS, PUBLISHING_STATUS, normalizePublishingDraft } from "./publishingTypes.js";
 
 export const GHL_HUB_ACCOUNTS_URL = "https://hub.mavensync.space/api/ghl/social/accounts";
+export const GHL_HUB_DRAFTS_URL = "https://hub.mavensync.space/api/ghl/social/creator-drafts";
 const SUPPORTED_PLATFORMS = new Set(["facebook", "instagram", "threads", "pinterest"]);
 function firstValue(...values) {
   return values.find((value) => value !== undefined && value !== null && value !== "");
@@ -52,6 +53,7 @@ export class GhlHubPublishingProvider extends PublishingProvider {
     super({ id: PUBLISHING_PROVIDER_IDS.GHL_HUB, name: "MavenSync Hub / GoHighLevel" });
     this.fetchFn = options.fetchFn || globalThis.fetch?.bind(globalThis);
     this.accountsUrl = options.accountsUrl || GHL_HUB_ACCOUNTS_URL;
+    this.draftsUrl = options.draftsUrl || (options.accountsUrl?.replace(/accounts$/, "creator-drafts") ?? GHL_HUB_DRAFTS_URL);
     this.timeoutMs = options.timeoutMs || 10000;
   }
 
@@ -103,7 +105,7 @@ export class GhlHubPublishingProvider extends PublishingProvider {
     for (const id of libraryIds) {
       if (!snapshots.some(asset => assetKey(asset) === id)) media.push(resolved.get(id));
     }
-    const response = await this.fetchFn(this.accountsUrl.replace(/accounts$/, "posts"), {
+    const response = await this.fetchFn(this.draftsUrl, {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
       body: JSON.stringify({ operation: "draft", accountIds: [...new Set(accountIds)], content: draft.caption || "", media }),
