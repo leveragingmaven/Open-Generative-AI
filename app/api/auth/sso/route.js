@@ -1,15 +1,6 @@
 import { NextResponse } from 'next/server';
 import { establishCreatorSession, verifyAgencyToken } from '../../../../src/lib/creatorOsAuth';
-
-const DEFAULT_CREATOR_OS_ORIGIN = 'https://create.mavensync.space';
-
-function creatorOsOrigin(request) {
-  if (process.env.NODE_ENV === 'production') {
-    return (process.env.CREATOR_OS_ORIGIN || DEFAULT_CREATOR_OS_ORIGIN).trim();
-  }
-
-  return (process.env.APP_URL || new URL(request.url).origin).trim();
-}
+import { creatorOsOrigin } from '../../../../src/lib/creatorOsOrigin';
 
 export async function GET(request) {
   const token = request.nextUrl.searchParams.get('token');

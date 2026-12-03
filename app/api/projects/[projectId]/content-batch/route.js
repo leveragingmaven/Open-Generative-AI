@@ -4,6 +4,7 @@ import { resolveCreatorAccountId } from '@/src/lib/creatorAccountStore';
 import { requireCreatorIdentity } from '@/src/lib/creatorOsAuth';
 import { verifyCreatorOsHubHandoffToken } from '@/src/lib/creatorOsHubHandoffAuth';
 import { requireCreatorOsRateLimit } from '@/src/lib/creatorOsRateLimit';
+import { isCreatorOsBrowserOrigin } from '@/src/lib/creatorOsOrigin';
 
 const headers = { 'Cache-Control': 'no-store' };
 const json = (body, status = 200) => Response.json(body, { status, headers });
@@ -36,7 +37,7 @@ export async function POST(request, { params }) {
       const identityKey = `ai-gency:${createHash('sha256').update(subject).digest('hex')}`;
       identity = { identityKey, accountId: await resolveCreatorAccountId(identityKey) };
     } else {
-      if (request.headers.get('origin') !== new URL(request.url).origin) return json({ error: 'Invalid request origin.' }, 403);
+      if (!isCreatorOsBrowserOrigin(request)) return json({ error: 'Invalid request origin.' }, 403);
       const auth = await requireCreatorIdentity(request);
       if (auth.response) return auth.response;
       identity = auth.identity;
