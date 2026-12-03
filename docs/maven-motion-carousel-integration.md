@@ -226,3 +226,63 @@ is **not** vendored into this repository and is not reachable unless an operator
 sets both `MAVEN_MOTION_RENDERER=engine` and `MAVEN_MOTION_ENGINE`. Its licence has
 not been reviewed for commercial redistribution; verify the licence before shipping
 it to customers.
+# Campaign content batches
+
+Campaign Workspace uses the existing Creative Library, MySQL, Publishing, and
+Sharp/FFmpeg runtime to prepare eight draft deliverables from one source.
+Migration `015_campaign_batches.sql` adds batch state and per-deliverable
+revisions. The approved logo and photos must already be stored Creative Library
+images. No rendering step calls a paid model.
+
+## Workspace Advantage pilot
+
+1. In Hub select **Workspace Advantage**. In Creator OS, open the saved campaign
+   and choose **Load selected Hub offer**. This loads the link, disclosure and
+   content revision from the selected offer when the affiliate fields are
+   present in the offer's Markdown.
+2. Supply the approved source, palette, font, logo ID, voice, visual direction,
+   image IDs and destinations. Use The Digital Advantage HQ's approved black,
+   champagne gold, neon pink and white brand settings. The Instagram and
+   Facebook destination values are GHL account IDs. The Pinterest value is the
+   PinMaven Creator Board ID.
+3. Extract a headline, overview, takeaway, call to action and three concise
+   angles from that source. The batch repurposes these approved fields into
+   platform-specific layouts and captions. Use Content Studio or an
+   authenticated agent with the offer and Knowledge Pack to prepare these
+   fields. For custom copy throughout, provide individual deliverables under
+   `items` in place of `seed`. Keep unverified pricing, seat limits and terms
+   out of the copy.
+4. Create the batch. Preview assets and download originals in Campaigns. Use
+   **Edit artwork** for a selective re-render or Publishing to edit post copy.
+   Reload the batch after editing. Approve each ready revision that should go
+   forward. A changed Publishing revision needs fresh approval.
+5. For the Instagram static, carousel, and Facebook post, Publishing can
+   create an unscheduled GHL draft after approval. The handoff appends the
+   affiliate URL to the caption and leaves first-comment copy in the package.
+   Use the package downloads for Instagram Story and Reel delivery.
+6. For Pinterest, download the approved PNG and use the existing PinMaven
+   media upload and Create Draft path for the reviewed board. The batch export
+   includes titles, captions, tags and the affiliate destination URL. PinMaven
+   upload availability depends on existing connection permissions.
+
+## Authenticated MCP
+
+The Hub gateway exposes `mavensync_campaign_batch` under `creative.execute`
+when Creator execution is enabled. Pass the durable Creator OS project ID.
+
+- `start` accepts the same input JSON as Campaign Workspace. Hub checks the
+  selected offer and supplies its content revision. Save the returned batch ID.
+- `render` accepts the batch ID and one format. Use it for pending or failed
+  items. A completed item returns the existing persisted draft.
+- `status` accepts the batch ID. It returns the eight item states, artwork
+  inputs, draft packages and repository revisions for review.
+- `media` accepts the batch ID and a format. It requires approval of the
+  current revision and returns private media download links valid for five
+  minutes. For Pinterest it includes the draft fields to pass to PinMaven
+  after uploading the PNG through the existing PinMaven MCP tool.
+
+Approval is performed in the signed-in browser. Neither the batch service nor
+the MCP tool schedules or publishes content. For release, apply the additive
+migration and coordinate the Hub `/api/ghl/social/creator-drafts` route with
+the Creator OS client update. Verify the render runtime and destination
+permissions in a staging account before using production.

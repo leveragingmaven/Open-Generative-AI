@@ -10,6 +10,7 @@ import { CAROUSEL_VISUAL_STYLES, CAROUSEL_DEFAULT_VISUAL_STYLE } from "../../lib
 import { resolveSceneMode } from "../../lib/motion/carousel/CarouselPlanner.js";
 import { transferredLayerAssets, carouselRenderDeck } from "../../lib/motion/carousel/CarouselLayerAssets.js";
 import { PersistentPublishingCenter } from "../../lib/publishing/PersistentPublishingCenter.js";
+import { sendCarouselToPublishing } from "../../lib/motion/carousel/sendCarouselToPublishing.js";
 import { useActiveCampaign } from "../../lib/campaigns/CampaignContext.js";
 import { readStoredDashboardSessionId } from "design-agent";
 
@@ -368,20 +369,11 @@ export default function MavenCarouselPanel({ onExit }) {
     if (carouselDraftsSentRef.current[job.jobId]) { setPublishingNotice("This carousel is already in Publishing as a draft."); return; }
     setSendingToPublishing(true); setPublishingNotice(null); setError(null);
     try {
-      const data = await post({ action: "publish", jobId: job.jobId });
-      const assets = data.assets || [];
-      const draft = await publishingCenter.persistDraft({
-        assetIds: assets.map((asset) => asset.id),
-        assets,
-        caption: brief,
-        title: brief.trim().slice(0, 80) || "Motion carousel",
-        campaignId: activeCampaign?.id || null,
-        campaignName: activeCampaign?.name || null,
-        platforms: [],
-        scheduledAt: null,
-      }, {});
+      const { draft, count } = await sendCarouselToPublishing({
+        jobId: job.jobId, brief, campaign: activeCampaign, register: post, publishingCenter,
+      });
       carouselDraftsSentRef.current[job.jobId] = draft.id;
-      setPublishingNotice(`Added ${assets.length} slides to Publishing as one carousel draft. Review it there before scheduling.`);
+      setPublishingNotice(`Added ${count} slides to Publishing as one carousel draft. Review it there before scheduling.`);
     } catch (err) {
       setError(`Could not send to Publishing: ${err.message}`);
     } finally {

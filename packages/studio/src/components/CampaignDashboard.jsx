@@ -8,6 +8,7 @@ import { fetchPublishingDrafts } from "../lib/publishing/PersistentPublishingCen
 import { PUBLISHING_STATUS } from "../lib/publishing/publishingTypes.js";
 import { inferAssetKind } from "../lib/assets/metadataManager.js";
 import { assetCampaignInfo } from "../lib/campaigns/campaignAssetMetadata.js";
+import CampaignContentBatch from "./CampaignContentBatch.jsx";
 import { listAllConversations } from "../lib/twin/TwinConversationStore.js";
 import { listAgentChats } from "../lib/agents/AgentChatStore.js";
 import {
@@ -196,6 +197,7 @@ export default function CampaignDashboard({ campaign, onNavigate = () => {} }) {
           </div>
         </div>
       </WorkspaceHero>
+      <CampaignContentBatch key={campaign.id} campaign={campaign} onNavigate={onNavigate} />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.75fr)]">
         <div>

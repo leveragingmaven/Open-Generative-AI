@@ -938,7 +938,24 @@ export default function PublishingStudio() {
     try {
       const saved = await saveDraftEdits(draft, { silent: true });
       if (!saved) return;
-      const post = await persistDraftAction(center => center.sendGhlDraft(draft.id), saved);
+      const campaignMatch = /^campaign-([a-f0-9]{64})-(.+)$/.exec(draft.id);
+      if (campaignMatch) {
+        const [, batchId, format] = campaignMatch;
+        if (!["instagram-static", "instagram-carousel", "facebook-post"].includes(format)) {
+          throw new Error("Export this format from Campaigns for its destination.");
+        }
+        const response = await fetch(`/api/projects/${encodeURIComponent(saved.campaignId)}/content-batch`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "status", batchId }),
+        });
+        const batch = await response.json().catch(() => null);
+        const item = batch?.items?.find(entry => entry.format === format);
+        if (!response.ok || !item?.approved || item.revision !== saved.draftRevision) {
+          throw new Error("Review and approve the saved revision in Campaigns first.");
+        }
+      }
+      const post = await persistDraftAction(center => center.sendGhlDraft(draft.id, { campaignApproved: Boolean(campaignMatch) }), saved);
       setNotice({ tone: "success", text: `GHL draft confirmed (${post.id}). It is unscheduled. Further edits must be made in GHL.` });
       await reload();
     } catch (error) {

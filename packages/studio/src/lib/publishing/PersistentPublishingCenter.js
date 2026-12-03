@@ -155,6 +155,21 @@ export class PersistentPublishingCenter extends PublishingCenterMVP {
     return this.runDraftAction(() => this.createDraft(input, options));
   }
 
+  persistDraftOnce(input) {
+    if (!input.id) throw new Error("A stable draft ID is required.");
+    return this.enqueue(async () => {
+      await this.loadRecords();
+      if (!this.records.has(input.id)) {
+        const draft = normalizePublishingDraft({ provider: this.publishingProvider.id, ...input });
+        await requestDrafts("POST", { accountId: this.accountId, drafts: [draft] });
+        await this.loadRecords();
+      }
+      const draft = this.getDrafts().find(record => record.id === input.id);
+      if (!draft) throw new Error("This Publishing draft was removed.");
+      return draft;
+    });
+  }
+
   persistDraftFromAsset(asset, options) {
     return this.runDraftAction(() => this.createDraftFromAsset(asset, options));
   }
