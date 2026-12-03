@@ -287,3 +287,44 @@ the MCP tool schedules or publishes content. For release, apply the additive
 migration and coordinate the Hub `/api/ghl/social/creator-drafts` route with
 the Creator OS client update. Verify the render runtime and destination
 permissions in a staging account before using production.
+
+## Campaign release preflight
+
+The release host inventory showed Hub and Agent Club staging services.
+It did not show a Creator OS staging deployment. Keep
+the campaign release off the production branches until an existing paired
+environment can verify an authenticated batch against isolated MySQL and
+object storage. The staging test should use an authorized test member and
+mock GHL and PinMaven writes.
+
+The Queue and Creative Library source assertions and the carousel worker
+failures reproduced on Creator OS `2545fbc` with the same four failures and
+ten cancellations. They are outside the campaign changes. The campaign
+migration ordering check now allows later migrations. A local smoke run
+rendered a Sharp fixture and encoded and decoded all 144 frames of a
+six-second H.264 reel at 1080×1920.
+
+Before promoting, record the running image tags for both services and take
+and verify a restorable Creator OS database backup. Apply migration 015
+before exposing the new UI. It only creates two tables. Release Hub first
+so the new draft-only route exists when Creator OS switches to it. Coordinate
+the application changes in one window because the old Creator OS client
+uses the legacy Hub route. For application rollback, restore both recorded
+images and leave the additive tables in place to preserve campaign data.
+
+### Workspace Advantage copy for review
+
+Use the saved Hub affiliate link and disclosure. The offer records a black
+and champagne gold palette with hot pink `#E6197A`, white serif typography
+and pink handwritten accents. Confirm the exact gold, font families, logo
+and approved Creative Library image IDs with the brand owner before rendering.
+
+| Field | Draft input |
+| --- | --- |
+| Headline | Simplify how you work |
+| Overview | For scattered offers and tools, start by mapping one client workflow. |
+| Takeaway | Pick one offer and map what clients need from signup through delivery. |
+| Call to action | Explore Workspace |
+| Angle 1 | **Simplify your tools.** Start by listing the tools you use to deliver one offer. |
+| Angle 2 | **Make it feel like you.** Map the journey you want clients to recognize as yours. |
+| Angle 3 | **Organize what you offer.** Decide where courses, memberships and offers fit in that journey. |
