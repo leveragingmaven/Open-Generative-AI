@@ -227,17 +227,20 @@ export class CampaignBatchService {
 
   async regenerate({ identity, projectId, batchId, format, revision, item }) {
     const { input } = await this.load(identity, projectId, batchId);
-    if (!formats.includes(format) || !Number.isSafeInteger(revision)) throw new CampaignBatchError('Choose a deliverable revision.');
+    if (!formats.includes(format) || (revision !== null && (!Number.isSafeInteger(revision) || revision < 1))) {
+      throw new CampaignBatchError('Choose a deliverable revision.');
+    }
     const updatedInput = normalizeCampaignBatch({ ...input, items: { ...input.items, [format]: item } }).items[format];
     for (const slide of updatedInput.slides) await this.ownedImage(identity, slide.photoId);
     const [updated] = await this.db.execute(
-      `UPDATE campaign_batch_items i JOIN publishing_drafts d
+      `UPDATE campaign_batch_items i LEFT JOIN publishing_drafts d
        ON d.account_id = i.account_id AND d.draft_id = ?
        SET i.state = 'pending', i.render_json = ?, i.replace_revision = ?, i.approved_revision = NULL
        WHERE i.account_id = ? AND i.batch_id = ? AND i.format = ?
-       AND i.state IN ('ready', 'failed') AND d.revision = ? AND d.draft_json IS NOT NULL
-       AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.draft_json, '$.providerJobId')), 'null') = 'null'`,
-      [draftId(batchId, format), JSON.stringify(updatedInput), revision, identity.accountId, batchId, format, revision]);
+       AND ((i.state = 'failed' AND d.revision IS NULL AND ? IS NULL)
+        OR (i.state IN ('ready', 'failed') AND d.revision = ? AND d.draft_json IS NOT NULL
+         AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.draft_json, '$.providerJobId')), 'null') = 'null'))`,
+      [draftId(batchId, format), JSON.stringify(updatedInput), revision, identity.accountId, batchId, format, revision, revision]);
     if (updated.affectedRows !== 1) throw new CampaignBatchError('The draft changed or was already handed off.', 409);
     return this.render({ identity, projectId, batchId, format });
   }
@@ -355,10 +358,11 @@ export class CampaignBatchService {
       } finally {
         connection.release();
       }
-    } catch {
+    } catch (error) {
+      const code = error?.code === 'artwork_text_overflow' ? error.code : 'render_failed';
       await this.db.execute(
-        "UPDATE campaign_batch_items SET state = 'failed', error_code = 'render_failed', lease_id = NULL WHERE account_id = ? AND batch_id = ? AND format = ? AND lease_id = ?",
-        [...args, lease]);
+        "UPDATE campaign_batch_items SET state = 'failed', error_code = ?, lease_id = NULL WHERE account_id = ? AND batch_id = ? AND format = ? AND lease_id = ?",
+        [code, ...args, lease]);
     }
     return this.status({ identity, projectId, batchId });
   }

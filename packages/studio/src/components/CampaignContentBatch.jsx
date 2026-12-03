@@ -185,6 +185,7 @@ export default function CampaignContentBatch({ campaign, onNavigate }) {
             {batch.items.map(item => <article key={item.format} className="space-y-2 rounded border border-white/10 p-3 text-sm">
               <h3 className="font-semibold">{item.draft?.title || item.format}</h3>
               <p>{item.approved ? "Approved" : item.state}</p>
+              {item.error === "artwork_text_overflow" && <p>Shorten the artwork text, then regenerate this deliverable.</p>}
               {item.draft && <>
                 <div className="flex flex-wrap gap-2">{item.draft.assets.map(asset => (
                   <div key={asset.id}>
@@ -200,16 +201,17 @@ export default function CampaignContentBatch({ campaign, onNavigate }) {
                 <p className="break-all">Destination · {Object.values(item.draft.accountIds).join(", ")}</p>
                 <SecondaryButton type="button" disabled={busy || item.approved || item.state !== "ready"} onClick={() => run(() =>
                   action({ action: "approve", batchId: batch.batchId, format: item.format, revision: item.revision }))}>Approve revision</SecondaryButton>
-                <SecondaryButton type="button" disabled={busy || item.state === "rendering" || Boolean(item.draft.providerJobId)}
+              </>}
+              {["failed", "ready"].includes(item.state) && <SecondaryButton type="button" disabled={busy || Boolean(item.draft?.providerJobId)}
                   onClick={() => setEditing({ format: item.format, json: JSON.stringify(item.artwork, null, 2) })}>Edit artwork</SecondaryButton>
-                {editing?.format === item.format && <>
+              }
+              {editing?.format === item.format && <>
                   <textarea aria-label="Editable artwork fields" className="block w-full rounded bg-black/30 p-2 font-mono" rows={8}
                     value={editing.json} onChange={event => setEditing({ ...editing, json: event.target.value })} />
                   <SecondaryButton type="button" disabled={busy} onClick={() => run(async () => {
                     await action({ action: "regenerate", batchId: batch.batchId, format: item.format, revision: item.revision, item: JSON.parse(editing.json) });
                     setEditing(null);
                   })}>Regenerate this deliverable</SecondaryButton>
-                </>}
               </>}
               {item.state !== "ready" && <SecondaryButton type="button" disabled={busy} onClick={() => run(() =>
                 action({ action: "render", batchId: batch.batchId, format: item.format }))}>{item.state === "failed" ? "Retry render" : "Render"}</SecondaryButton>}

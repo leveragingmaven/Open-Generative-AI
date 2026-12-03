@@ -27,7 +27,7 @@ function textLines(text, maxColumns, maxRows) {
   const rows = [];
   let row = '';
   for (const word of text.trim().split(/\s+/u)) {
-    if (word.length > maxColumns) throw new Error('Shorten the text to fit the layout.');
+    if (word.length > maxColumns) throw artworkOverflow();
     if (row && row.length + word.length + 1 > maxColumns) {
       rows.push(row);
       row = '';
@@ -35,8 +35,12 @@ function textLines(text, maxColumns, maxRows) {
     row = row ? `${row} ${word}` : word;
   }
   if (row) rows.push(row);
-  if (rows.length > maxRows) throw new Error('Shorten the text to fit the layout.');
+  if (rows.length > maxRows) throw artworkOverflow();
   return rows;
+}
+
+function artworkOverflow() {
+  return Object.assign(new Error('Shorten the text to fit the layout.'), { code: 'artwork_text_overflow' });
 }
 
 export async function renderCampaignSlide({ format, brand, slide, photo, logo }) {

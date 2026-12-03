@@ -140,3 +140,21 @@ test('rendering a six-slide carousel twice creates only one ordered Publishing d
   assert.deepEqual(drafts[0].assetIds, ['slide-1', 'slide-2', 'slide-3', 'slide-4', 'slide-5', 'slide-6']);
   assert.equal(assets.size, 6);
 });
+
+test('an initial artwork overflow can be edited before a Publishing draft exists', async () => {
+  const input = campaignInput();
+  const edited = { ...input.items['instagram-static'], title: 'Shortened headline' };
+  const db = { async execute(sql, args) {
+    assert.match(sql, /LEFT JOIN publishing_drafts/);
+    assert.match(sql, /d\.revision IS NULL/);
+    assert.equal(JSON.parse(args[1]).title, 'Shortened headline');
+    assert.equal(args[2], null);
+    return [{ affectedRows: 1 }];
+  } };
+  const service = new CampaignBatchService({ db, projects: {}, assets: {} });
+  service.load = async () => ({ input });
+  service.ownedImage = async (_identity, id) => assert.equal(id, photoId);
+  service.render = async ({ format }) => ({ format, state: 'ready' });
+  const result = await service.regenerate({ ...request, format: 'instagram-static', revision: null, item: edited });
+  assert.deepEqual(result, { format: 'instagram-static', state: 'ready' });
+});
