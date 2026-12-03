@@ -240,8 +240,9 @@ images. No rendering step calls a paid model.
    and choose **Load selected Hub offer**. This loads the link, disclosure and
    content revision from the selected offer when the affiliate fields are
    present in the offer's Markdown.
-2. Supply the approved source, palette, font, logo ID, voice, visual direction,
-   image IDs and destinations. Use The Digital Advantage HQ's approved black,
+2. Use **Brand and destinations** and **Copy and approved imagery** to supply
+   the approved source, palette, font, logo, voice, visual direction, images
+   and destinations. Use The Digital Advantage HQ's approved black,
    champagne gold, neon pink and white brand settings. The Instagram and
    Facebook destination values are GHL account IDs. The Pinterest value is the
    PinMaven Creator Board ID.
@@ -249,8 +250,8 @@ images. No rendering step calls a paid model.
    angles from that source. The batch repurposes these approved fields into
    platform-specific layouts and captions. Use Content Studio or an
    authenticated agent with the offer and Knowledge Pack to prepare these
-   fields. For custom copy throughout, provide individual deliverables under
-   `items` in place of `seed`. Keep unverified pricing, seat limits and terms
+   fields. For custom copy throughout, use **Edit batch JSON** and provide
+   individual deliverables under `items` in place of `seed`. Keep unverified pricing, seat limits and terms
    out of the copy.
 4. Create the batch. Preview assets and download originals in Campaigns. Use
    **Edit artwork** for a selective re-render or Publishing to edit post copy.
