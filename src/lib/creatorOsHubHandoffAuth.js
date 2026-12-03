@@ -11,6 +11,7 @@ export const CREATOR_OS_HUB_AUDIENCE = 'mavensync-creator-os';
 export const CREATOR_OS_HUB_SERVICE_ID = 'mavensync-hub';
 export const CREATOR_OS_HUB_SCOPE = 'creative.read';
 export const CREATOR_OS_HUB_IMAGE_IMPORT_SCOPE = 'creative.image.import';
+export const CREATOR_OS_HUB_VIDEO_IMPORT_SCOPE = 'creative.video.import';
 export const CREATOR_OS_HUB_ALGORITHM = 'HS256';
 export const CREATOR_OS_HUB_MAX_TTL_SECONDS = 300;
 export const CREATOR_OS_HUB_CLOCK_SKEW_SECONDS = 30;

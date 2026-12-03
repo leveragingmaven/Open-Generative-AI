@@ -151,7 +151,11 @@ export class PublishingCenterMVP {
       throw new Error("Draft not found");
     }
 
-    const updatedDraft = this.providerForDraft(draft, options).updateDraft({
+    const provider = this.providerForDraft(draft, options);
+    if (provider.id !== draft.provider && (draft.providerJobId || draft.scheduledAt || draft.publishedAt)) {
+      throw new Error("This draft already has a publishing destination and cannot switch providers.");
+    }
+    const updatedDraft = provider.updateDraft({
       ...draft,
       platforms,
       accountIds: options.accountIds || draft.accountIds,

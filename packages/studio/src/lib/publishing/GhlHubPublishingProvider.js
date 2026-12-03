@@ -1,6 +1,7 @@
 import { PublishingProvider } from "./PublishingProvider.js";
 import { PublishingError } from "./publishingErrors.js";
 import { PUBLISHING_PROVIDER_IDS, PUBLISHING_STATUS, normalizePublishingDraft } from "./publishingTypes.js";
+import { orderedDraftMedia } from "./publishingComposer.js";
 
 export const GHL_HUB_ACCOUNTS_URL = "https://hub.mavensync.space/api/ghl/social/accounts";
 export const GHL_HUB_DRAFTS_URL = "https://hub.mavensync.space/api/ghl/social/creator-drafts";
@@ -18,13 +19,15 @@ function listFromResponse(input) {
 }
 
 function platformOf(input = {}) {
-  return String(firstValue(input.platform, input.platform_name, input.platformName, input.network, input.type) || "").toLowerCase();
+  return String(firstValue(input.platform, input.platform_name, input.platformName, input.network, input.type) || "").trim().toLowerCase();
 }
 
 export function normalizeGhlHubAccount(input = {}) {
   const platform = platformOf(input);
-  const id = firstValue(input.id, input.account_id, input.accountId);
-  if (!SUPPORTED_PLATFORMS.has(platform) || id === undefined || id === null) return null;
+  const suppliedId = firstValue(input.id, input.account_id, input.accountId);
+  const id = typeof suppliedId === "string" || Number.isSafeInteger(suppliedId) ? String(suppliedId).trim() : "";
+  if (!SUPPORTED_PLATFORMS.has(platform) || !/^[A-Za-z0-9_:-]{1,256}$/.test(id)) return null;
+  const connected = input.connected !== false && input.is_connected !== false;
   return {
     id,
     accountId: id,
@@ -32,8 +35,8 @@ export function normalizeGhlHubAccount(input = {}) {
     name: firstValue(input.name, input.account_name, input.accountName, input.username, input.handle, platform),
     username: firstValue(input.username, input.handle, input.account_name, input.accountName, input.name),
     avatarUrl: firstValue(input.avatar, input.avatar_url, input.avatarUrl, input.profile_picture_url, input.profilePictureUrl, input.image_url, input.imageUrl) || null,
-    status: input.connected === false || input.is_connected === false ? PUBLISHING_STATUS.CANCELLED : PUBLISHING_STATUS.PUBLISHED,
-    connected: input.connected !== false && input.is_connected !== false,
+    status: connected ? PUBLISHING_STATUS.PUBLISHED : PUBLISHING_STATUS.CANCELLED,
+    connected,
     provider: PUBLISHING_PROVIDER_IDS.GHL_HUB,
   };
 }
@@ -69,13 +72,12 @@ export class GhlHubPublishingProvider extends PublishingProvider {
       return Number.isSafeInteger(id) ? String(id) : id;
     });
     if (accountIds.some((id) => typeof id !== "string" || !id)) throw hubError("Choose a connected account for each destination.", "missing_accounts");
-    const snapshots = draft.assets || [];
-    const assetKey = asset => asset.assetId || asset.id;
-    const libraryIds = [...new Set([
-      ...(draft.assetIds || []),
-      ...snapshots.map(assetKey).filter(Boolean),
-    ])].filter(id => /^asset_[a-f0-9]{64}$/.test(id)
-      || !snapshots.some(asset => assetKey(asset) === id && String(asset.url || "").startsWith("https://")));
+    const ordered = orderedDraftMedia(draft);
+    if (ordered.length > 10 || (draft.platforms.includes("instagram") && !ordered.length)) {
+      throw hubError("Instagram posts need media and GoHighLevel accepts up to 10 items.", "invalid_media");
+    }
+    const libraryIds = ordered.filter(({ id, asset }) => id && (/^asset_[a-f0-9]{64}$/.test(id)
+      || !String(asset?.url || "").startsWith("https://"))).map(({ id }) => id);
     const resolved = new Map();
     if (libraryIds.length) {
       const response = await this.fetchFn("/api/publishing/ghl-media", {
@@ -93,8 +95,8 @@ export class GhlHubPublishingProvider extends PublishingProvider {
         throw hubError("Could not resolve every Creative Library image.", "invalid_media");
       }
     }
-    const media = snapshots.map((asset) => {
-      if (resolved.has(assetKey(asset))) return resolved.get(assetKey(asset));
+    const media = ordered.map(({ id, asset }) => {
+      if (resolved.has(id)) return resolved.get(id);
       const type = asset.mimeType || asset.mime_type || (/^image\//.test(asset.type) ? asset.type : null);
       // Never guess the MIME type of extensionless generated media.
       const extension = String(asset.url || "").split("?")[0].split(".").pop().toLowerCase();
@@ -102,9 +104,6 @@ export class GhlHubPublishingProvider extends PublishingProvider {
       if (!mime || !String(asset.url || "").startsWith("https://")) throw hubError("Each image or video needs a public HTTPS URL and supported MIME type.", "invalid_media");
       return { url: asset.url, type: mime };
     });
-    for (const id of libraryIds) {
-      if (!snapshots.some(asset => assetKey(asset) === id)) media.push(resolved.get(id));
-    }
     const response = await this.fetchFn(this.draftsUrl, {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },

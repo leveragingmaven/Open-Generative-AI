@@ -8,7 +8,7 @@ const inter = Inter({
 
 export const metadata = {
   icons: {
-    icon: '/mavensync-logo.png',
+    icon: { url: '/mavensync-favicon-777a3a7d.png', type: 'image/png' },
   },
   title: 'MavenSync Creative OS',
   description: 'Generate AI images and videos using 200+ models — Flux, Midjourney, Kling, Veo, Seedance and more.',

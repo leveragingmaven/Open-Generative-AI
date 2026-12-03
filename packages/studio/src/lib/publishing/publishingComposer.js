@@ -54,6 +54,19 @@ export function publishingComposerValues(draft, edits = {}) {
   };
 }
 
+export function orderedDraftMedia(draft = {}, library = []) {
+  const idOf = asset => String(asset?.assetId || asset?.id || "");
+  const snapshots = (draft.assets || []).filter(Boolean);
+  const byId = new Map([...snapshots, ...library].map(asset => [idOf(asset), asset]));
+  const ids = [...new Set([...(draft.assetIds || []).filter(Boolean).map(String), ...snapshots.map(idOf)].filter(Boolean))];
+  const items = ids.map(id => ({ id, asset: byId.get(id) || null }));
+  return [...items, ...snapshots.filter(asset => !idOf(asset)).map(asset => ({ id: null, asset }))];
+}
+
+export function draftMediaFields(items) {
+  return { assetIds: items.map(item => item.id).filter(Boolean), assets: items.flatMap(item => item.asset ? [item.asset] : []) };
+}
+
 export function publishingScheduleIssue(draft, accounts = [], platformForAccount = (platform) => platform, edits = {}) {
   const values = publishingComposerValues(draft, edits);
   if (!values.platforms.length) return "Choose at least one connected account before scheduling.";
