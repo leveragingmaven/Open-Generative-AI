@@ -21,7 +21,7 @@ import { resolveProviderCredential } from '../../../../../src/lib/providerCreden
 
 export const MODEL_BROKER_SERVICE_SCOPE = 'model.complete';
 export const MODEL_BROKER_PROVIDER_ID = 'openrouter';
-export const MODEL_BROKER_DEFAULT_MODELS = Object.freeze(['openai/gpt-4.1-mini']);
+export const MODEL_BROKER_DEFAULT_MODELS = Object.freeze(['deepseek/deepseek-v4.1-flash', 'openai/gpt-4.1-mini']);
 export const OPENROUTER_CHAT_COMPLETIONS_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 const MAX_BOUNDED_MESSAGES = 32;
