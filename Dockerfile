@@ -20,15 +20,12 @@ RUN npm run build
 FROM base AS runner
 ENV NODE_ENV=production
 
-# ffmpeg is the one runtime dependency the poster step needs: it decodes a single frame of a generated
-# video, which `sharp` then stores as the asset's poster WebP. It comes from the distribution's own
-# `community` repository, which is not guaranteed to be listed in the base image, so the repository for
-# this image's own Alpine release is added once when it is missing. Nothing else in the image changes:
-# no service, no GPU runtime, no npm package.
+# ffmpeg handles video files, and Sharp needs an installed font family to
+# rasterize campaign copy. The Alpine community repository supplies ffmpeg.
 RUN grep -q '/community' /etc/apk/repositories \
  || echo "https://dl-cdn.alpinelinux.org/alpine/v$(cut -d. -f1,2 /etc/alpine-release)/community" >> /etc/apk/repositories
-RUN apk add --no-cache ffmpeg
-RUN ffmpeg -version > /dev/null
+RUN apk add --no-cache ffmpeg font-dejavu
+RUN ffmpeg -version > /dev/null && fc-match -f '%{family}\n' serif | grep -q 'DejaVu Serif'
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/node_modules ./node_modules
