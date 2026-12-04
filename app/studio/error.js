@@ -1,8 +1,13 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import { studioLoadDiagnostic } from "./loadDiagnostic.js";
 
-export default function StudioError({ reset }) {
+export default function StudioError({ error, reset }) {
+  useEffect(() => {
+    if (error) console.error("[creator-os] Studio load failed", studioLoadDiagnostic(error, window));
+  }, [error]);
+
   const retry = useCallback(() => {
     reset();
     if (typeof window !== "undefined") window.location.reload();
