@@ -118,7 +118,9 @@ test('rendering a six-slide carousel twice creates only one ordered Publishing d
   };
   const service = new CampaignBatchService({ db, projects: {}, assets: {}, storage: {},
     renderSlide: async () => Buffer.from('rendered') });
-  service.load = async () => ({ input: campaignInput(), project: { name: 'Campaign' } });
+  const source = campaignInput();
+  delete source.destinations;
+  service.load = async () => ({ input: normalizeCampaignBatch(source), project: { name: 'Campaign' } });
   service.status = async () => ({ state, drafts });
   service.claim = async () => ['pending', 'failed'].includes(state);
   service.image = async () => Buffer.from('owned image');
@@ -137,6 +139,7 @@ test('rendering a six-slide carousel twice creates only one ordered Publishing d
   assert.equal((await service.render(args)).state, 'ready');
   await service.render(args);
   assert.equal(drafts.length, 1);
+  assert.deepEqual(drafts[0].accountIds, {});
   assert.deepEqual(drafts[0].assetIds, ['slide-1', 'slide-2', 'slide-3', 'slide-4', 'slide-5', 'slide-6']);
   assert.equal(assets.size, 6);
 });

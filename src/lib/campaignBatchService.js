@@ -63,8 +63,8 @@ function repurposeApprovedCopy(seed, link, disclosure) {
 }
 
 export function normalizeCampaignBatch(input) {
-  if (!input || typeof input !== 'object' || !input.offer || !input.brand || (!input.items && !input.seed) || !input.destinations) {
-    throw new CampaignBatchError('Provide the source, offer, brand, destinations, and deliverable copy.');
+  if (!input || typeof input !== 'object' || !input.offer || !input.brand || (!input.items && !input.seed)) {
+    throw new CampaignBatchError('Provide the source, offer, brand, and deliverable copy.');
   }
   const link = text(input.offer.link, 2048);
   let url;
@@ -79,7 +79,7 @@ export function normalizeCampaignBatch(input) {
     if (!/^#[0-9a-f]{6}$/i.test(input.brand[field])) throw new CampaignBatchError('Provide six-digit brand colors.');
     brand[field] = input.brand[field];
   }
-  const destinations = Object.fromEntries(['instagram', 'facebook', 'pinterest'].map(platform => [platform, text(input.destinations[platform], 191)]));
+  const destinations = Object.fromEntries(['instagram', 'facebook', 'pinterest'].map(platform => [platform, text(input.destinations?.[platform], 191, true)]));
   const items = Object.fromEntries(formats.map(format => {
     const item = copy[format];
     if (!item || !Array.isArray(item.slides) || item.slides.length !== CAMPAIGN_LAYOUTS[format].pages
@@ -175,10 +175,10 @@ export class CampaignBatchService {
     if (draft.link !== input.offer.link || !draft.caption?.includes(input.offer.disclosure)) {
       throw new CampaignBatchError('Restore the selected offer link and disclosure before approval.', 409);
     }
-    if (!Array.isArray(draft.platforms) || draft.platforms.length !== 1 || draft.platforms[0] !== layout.platform || !draft.accountIds?.[layout.platform]
+    if (!Array.isArray(draft.platforms) || draft.platforms.length !== 1 || draft.platforms[0] !== layout.platform
       || !Array.isArray(draft.assetIds) || draft.assetIds.length !== layout.pages || !Array.isArray(draft.assets)
       || draft.assets.length !== layout.pages || draft.assets.some((asset, index) => (asset?.assetId || asset?.id) !== draft.assetIds[index])) {
-      throw new CampaignBatchError('Check the destination and attached media before approval.', 409);
+      throw new CampaignBatchError('Check the platform and attached media before approval.', 409);
     }
     for (const [index, id] of draft.assetIds.entries()) {
       const asset = await this.assets.get(id, { accountId: identity.accountId });
@@ -214,8 +214,9 @@ export class CampaignBatchService {
       const signed = await signedCreativeAsset(asset, identity.accountId, { storage: this.storage, expiresIn: 300 });
       assets.push({ id, url: signed.url, filename: asset.filename, mimeType: asset.metadata?.mimeType });
     }
-    const pinMaven = format.startsWith('pinterest-') ? {
-      boardId: item.draft.accountIds.pinterest,
+    const pinterestBoard = item.draft.accountIds?.pinterest;
+    const pinMaven = format.startsWith('pinterest-') && pinterestBoard ? {
+      boardId: pinterestBoard,
       title: item.draft.title,
       description: item.draft.caption,
       tags: item.draft.hashtags,
@@ -331,7 +332,8 @@ export class CampaignBatchService {
         id: draftId(batchId, format), campaignId: projectId, campaignName: project.name, contentPlanId: batchId,
         title: item.title, caption: `${item.caption}\n\n${input.offer.disclosure}`,
         link: input.offer.link, firstComment: item.firstComment, hashtags: item.hashtags,
-        assets, platforms: [layout.platform], accountIds: { [layout.platform]: input.destinations[layout.platform] },
+        assets, platforms: [layout.platform], accountIds: input.destinations[layout.platform]
+          ? { [layout.platform]: input.destinations[layout.platform] } : {},
         provider: PUBLISHING_PROVIDER_IDS.GHL_HUB,
       });
       const connection = await this.db.getConnection();
