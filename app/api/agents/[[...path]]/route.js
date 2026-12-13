@@ -1,3 +1,4 @@
+import { memberMuKey } from '@/src/lib/providerCredentialResolver.js';
 import { NextResponse } from 'next/server';
 import { getMuApiBaseUrl, getServerMuApiKey, isAgencyModeEnabled } from '@/src/lib/agencyMode';
 import { requireCreatorIdentity } from '@/src/lib/creatorOsAuth';
@@ -12,12 +13,7 @@ const CATALOG_RATE_LIMIT = 30;
 const catalogCache = new Map();
 const catalogRate = new Map();
 
-function getApiKey(request) {
-    const serverKey = getServerMuApiKey();
-    if (serverKey) return serverKey;
-    if (isAgencyModeEnabled()) return null;
-    return request.headers.get('x-api-key') || null;
-}
+
 
 function cleanHeaders(request) {
     const headers = new Headers(request.headers);
@@ -96,6 +92,7 @@ export async function GET(request, { params }) {
     const pathSegments = slug.path || [];
     const catalogPath = pathSegments.join('/');
     const publicCatalog = isPublicCatalogPath(pathSegments);
+    let memberIdentity;
     if (publicCatalog) {
         const rateLimit = requireCatalogRateLimit(request, catalogPath);
         if (rateLimit) return rateLimit;
@@ -104,7 +101,8 @@ export async function GET(request, { params }) {
     } else {
         const auth = await requireCreatorIdentity(request);
         if (auth.response) return auth.response;
-        const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+        memberIdentity = auth.identity;
+        const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
         if (rateLimit) return rateLimit;
     }
     const { search } = new URL(request.url);
@@ -113,7 +111,8 @@ export async function GET(request, { params }) {
     const headers = cleanHeaders(request);
     // Public catalog reads may use only the server-side credential. Browser
     // x-api-key headers are never authoritative for this boundary.
-    const apiKey = publicCatalog ? getServerMuApiKey() : getApiKey(request);
+    const apiKey = publicCatalog ? getServerMuApiKey() : await memberMuKey(memberIdentity);
+    if(!publicCatalog && !apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (publicCatalog && !apiKey) return jsonError('MUAPI_API_KEY is not configured.', 500);
     if (!publicCatalog && isAgencyModeEnabled() && !apiKey) return jsonError('MUAPI_API_KEY is not configured.', 500);
     // NOTE: credential logging removed for security (CWE-200)
@@ -134,7 +133,7 @@ export async function GET(request, { params }) {
 export async function POST(request, { params }) {
     const auth = await requireCreatorIdentity(request);
     if (auth.response) return auth.response;
-    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
     if (rateLimit) return rateLimit;
     const slug = await params;
     const pathSegments = slug.path || [];
@@ -142,7 +141,8 @@ export async function POST(request, { params }) {
     const targetUrl = buildTargetUrl(pathSegments, search);
 
     const headers = cleanHeaders(request);
-    const apiKey = getApiKey(request);
+    const apiKey = await memberMuKey(auth.identity);
+    if(!apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (isAgencyModeEnabled() && !apiKey) return jsonError('MUAPI_API_KEY is not configured.', 500);
     // NOTE: credential logging removed for security (CWE-200)
     if (apiKey) headers.set('x-api-key', apiKey);
@@ -173,7 +173,7 @@ export async function POST(request, { params }) {
 export async function DELETE(request, { params }) {
     const auth = await requireCreatorIdentity(request);
     if (auth.response) return auth.response;
-    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
     if (rateLimit) return rateLimit;
     const slug = await params;
     const pathSegments = slug.path || [];
@@ -181,7 +181,8 @@ export async function DELETE(request, { params }) {
     const targetUrl = buildTargetUrl(pathSegments, search);
 
     const headers = cleanHeaders(request);
-    const apiKey = getApiKey(request);
+    const apiKey = await memberMuKey(auth.identity);
+    if(!apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (isAgencyModeEnabled() && !apiKey) return jsonError('MUAPI_API_KEY is not configured.', 500);
     if (apiKey) headers.set('x-api-key', apiKey);
 
@@ -196,7 +197,7 @@ export async function DELETE(request, { params }) {
 export async function PUT(request, { params }) {
     const auth = await requireCreatorIdentity(request);
     if (auth.response) return auth.response;
-    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
     if (rateLimit) return rateLimit;
     const slug = await params;
     const pathSegments = slug.path || [];
@@ -204,7 +205,8 @@ export async function PUT(request, { params }) {
     const targetUrl = buildTargetUrl(pathSegments, search);
 
     const headers = cleanHeaders(request);
-    const apiKey = getApiKey(request);
+    const apiKey = await memberMuKey(auth.identity);
+    if(!apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (isAgencyModeEnabled() && !apiKey) return jsonError('MUAPI_API_KEY is not configured.', 500);
     if (apiKey) headers.set('x-api-key', apiKey);
 

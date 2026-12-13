@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { localAssetManager } from "../lib/intelligence/AssetManager.js";
 import { MemoryStorageAdapter } from "../lib/intelligence/MemoryStorageAdapter.js";
-import { readPublishingHistory } from "../lib/publishing/publishingHistory.js";
-import { fetchPublishingDrafts } from "../lib/publishing/PersistentPublishingCenter.js";
+import { fetchPublishingSnapshot } from "../lib/publishing/PersistentPublishingCenter.js";
 import { PUBLISHING_STATUS } from "../lib/publishing/publishingTypes.js";
 import { inferAssetKind } from "../lib/assets/metadataManager.js";
 import { assetCampaignInfo } from "../lib/campaigns/campaignAssetMetadata.js";
@@ -100,10 +99,10 @@ function belongsToCampaign(record, campaignId) {
   return Array.isArray(record.assets) && record.assets.some((asset) => assetCampaignInfo(asset)?.campaignId === campaignId);
 }
 
-function readSnapshot(campaign, publishingDrafts) {
+function readSnapshot(campaign, publishingDrafts, scopedHistory) {
   const assets = listCampaignAssets(campaign.id);
   const drafts = publishingDrafts.filter(draft => belongsToCampaign(draft, campaign.id));
-  const history = (() => { try { return readPublishingHistory().filter((job) => belongsToCampaign(job, campaign.id)); } catch { return []; } })();
+  const history = (() => { try { return scopedHistory.filter((job) => belongsToCampaign(job, campaign.id)); } catch { return []; } })();
   const memories = (() => {
     try {
       return new MemoryStorageAdapter().listMemory().filter((memory) =>
@@ -160,13 +159,14 @@ function AssetPreview({ asset, onOpen }) {
 }
 
 export default function CampaignDashboard({ campaign, onNavigate = () => {} }) {
+  const [scopedHistory, setScopedHistory] = useState([]);
   const [drafts, setDrafts] = useState([]);
   useEffect(() => {
     let active = true;
-    fetchPublishingDrafts().then(records => { if (active) setDrafts(records); }).catch(() => {});
+    fetchPublishingSnapshot().then(({records, history}) => { if (active) { setDrafts(records); setScopedHistory(history); } }).catch(() => {});
     return () => { active = false; };
   }, [campaign.id]);
-  const data = useMemo(() => readSnapshot(campaign, drafts), [campaign, drafts]);
+  const data = useMemo(() => readSnapshot(campaign, drafts, scopedHistory), [campaign, drafts, scopedHistory]);
   const status = CAMPAIGN_STATUSES.includes(campaign.status) ? campaign.status : "draft";
   const statusLabel = CAMPAIGN_STATUS_LABELS[status] || status;
   const nextAction = data.assets.length === 0

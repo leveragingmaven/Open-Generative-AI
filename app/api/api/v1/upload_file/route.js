@@ -21,7 +21,7 @@ async function resolveUploadCredential(identity) {
 export async function POST(request) {
   const auth = await requireCreatorIdentity(request);
   if (auth.response) return auth.response;
-  const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+  const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
   if (rateLimit) return rateLimit;
   if (requestExceedsUploadLimit(request)) return uploadTooLargeResponse();
 

@@ -1,14 +1,10 @@
+import { memberMuKey } from '@/src/lib/providerCredentialResolver.js';
 import { NextResponse } from 'next/server';
 import { getMuApiBaseUrl, getServerMuApiKey, isAgencyModeEnabled } from '@/src/lib/agencyMode';
 import { requireCreatorIdentity } from '@/src/lib/creatorOsAuth';
 import { requireCreatorOsRateLimit } from '@/src/lib/creatorOsRateLimit';
 
-function getApiKey(request) {
-    const serverKey = getServerMuApiKey();
-    if (serverKey) return serverKey;
-    if (isAgencyModeEnabled()) return null;
-    return request.headers.get('x-api-key') || null;
-}
+
 
 function cleanHeaders(request) {
     const headers = new Headers(request.headers);
@@ -28,7 +24,7 @@ function missingKeyResponse() {
 export async function GET(request, { params }) {
     const auth = await requireCreatorIdentity(request);
     if (auth.response) return auth.response;
-    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
     if (rateLimit) return rateLimit;
     const slug = await params;
     const pathSegments = slug.path || [];
@@ -42,7 +38,8 @@ export async function GET(request, { params }) {
 
     const headers = cleanHeaders(request);
 
-    const apiKey = getApiKey(request);
+    const apiKey = await memberMuKey(auth.identity);
+    if(!apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (isAgencyModeEnabled() && !apiKey) return missingKeyResponse();
     if (apiKey) headers.set('x-api-key', apiKey);
 
@@ -77,7 +74,7 @@ export async function GET(request, { params }) {
 export async function POST(request, { params }) {
     const auth = await requireCreatorIdentity(request);
     if (auth.response) return auth.response;
-    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
     if (rateLimit) return rateLimit;
     const slug = await params;
     const pathSegments = slug.path || [];
@@ -88,7 +85,8 @@ export async function POST(request, { params }) {
 
     const headers = cleanHeaders(request);
 
-    const apiKey = getApiKey(request);
+    const apiKey = await memberMuKey(auth.identity);
+    if(!apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (isAgencyModeEnabled() && !apiKey) return missingKeyResponse();
     if (apiKey) headers.set('x-api-key', apiKey);
 
@@ -110,7 +108,7 @@ export async function POST(request, { params }) {
 export async function DELETE(request, { params }) {
     const auth = await requireCreatorIdentity(request);
     if (auth.response) return auth.response;
-    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
     if (rateLimit) return rateLimit;
     const slug = await params;
     const pathSegments = slug.path || [];
@@ -121,7 +119,8 @@ export async function DELETE(request, { params }) {
 
     const headers = cleanHeaders(request);
 
-    const apiKey = getApiKey(request);
+    const apiKey = await memberMuKey(auth.identity);
+    if(!apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (isAgencyModeEnabled() && !apiKey) return missingKeyResponse();
     if (apiKey) headers.set('x-api-key', apiKey);
 
@@ -140,7 +139,7 @@ export async function DELETE(request, { params }) {
 export async function PUT(request, { params }) {
     const auth = await requireCreatorIdentity(request);
     if (auth.response) return auth.response;
-    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: isAgencyModeEnabled() });
+    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
     if (rateLimit) return rateLimit;
     const slug = await params;
     const pathSegments = slug.path || [];
@@ -151,7 +150,8 @@ export async function PUT(request, { params }) {
 
     const headers = cleanHeaders(request);
 
-    const apiKey = getApiKey(request);
+    const apiKey = await memberMuKey(auth.identity);
+    if(!apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (isAgencyModeEnabled() && !apiKey) return missingKeyResponse();
     if (apiKey) headers.set('x-api-key', apiKey);
 

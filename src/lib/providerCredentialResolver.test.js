@@ -27,12 +27,10 @@ test('resolves the authenticated account-scoped MuAPI credential without exposin
   assert.equal(await resolveProviderCredential({ accountId: 'account-1', creatorIdentityKey: 'creator-1', providerId: 'muapi', operation: 'image_generation', credentialRepository: repository }), 'user-muapi-secret');
 });
 
-test('resolves the existing OpenAI-compatible server credential precedence', async () => {
-  process.env.OPENAI_API_KEY = 'openai-secret';
-  process.env.MAVENSYNC_OPENAI_API_KEY = 'mavensync-openai-secret';
-  assert.equal(await resolveProviderCredential({ accountId: 'account-1', creatorIdentityKey: 'creator-1', providerId: 'openai', operation: 'text_generation' }), 'openai-secret');
-  delete process.env.OPENAI_API_KEY;
-  assert.equal(await resolveProviderCredential({ accountId: 'account-1', creatorIdentityKey: 'creator-1', providerId: 'openai', operation: 'text_generation' }), 'mavensync-openai-secret');
+test('company credentials are unavailable to member generation',async()=>{
+  process.env.OPENAI_API_KEY='fixture-only';
+  try{await assert.rejects(resolveProviderCredential({accountId:'account-1',creatorIdentityKey:'creator-1',providerId:'openai'}),{code:'unsupported_provider_credential'})}
+  finally{delete process.env.OPENAI_API_KEY}
 });
 
 test('fails safely for missing, unsupported, or incomplete credentials', async () => {

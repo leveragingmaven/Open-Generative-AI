@@ -1,3 +1,4 @@
+import {memberTextConfig,memberMuKey} from './providerCredentialResolver.js';
 /**
  * Server-side handler for the Design Agent controlled conversation endpoint.
  *
@@ -111,7 +112,7 @@ export function sanitizeDesignAgentMessages(messages) {
     .filter(Boolean);
 }
 
-export async function loadEndpointServices() {
+export async function loadEndpointServices(identity,muKey=memberMuKey,textConfig=memberTextConfig) {
   const [
     { DesignAgentSessionOwnershipService },
     { DesignAgentConversationReader },
@@ -136,7 +137,7 @@ export async function loadEndpointServices() {
   // absolute MuAPI base path plus an injected x-api-key. A relative base path
   // cannot be fetched from the Node.js server runtime.
   const baseUrl = String(getMuApiBaseUrl() || '').replace(/\/+$/, '');
-  const muApiKey = getServerMuApiKey();
+  const muApiKey = await muKey(identity);
   const designAgentProvider = new MuApiDesignAgentProvider({
     basePath: `${baseUrl}/api/v1/creative-agent`,
     fetchFn: async (url, options = {}) => {
@@ -166,11 +167,11 @@ export async function loadEndpointServices() {
       if (!projectContextService) projectContextService = new DesignAgentProjectContextService();
       return projectContextService.resolveForSession({ identity, designSessionId });
     },
-    createTextProvider() {
+    async createTextProvider() {
       // Reuse the exact validated configuration factory shared with the
       // preparation path; fail closed with a typed, sanitized error when the
       // deployment has no complete server-side text intelligence config.
-      const provider = serverOpenAICompatibleProvider({ fetchImpl: globalThis.fetch });
+      const provider = serverOpenAICompatibleProvider({ env:await textConfig(identity).catch(()=>{throw notConfiguredTextIntelligenceError()}), fetchImpl: globalThis.fetch });
       if (!provider) throw notConfiguredTextIntelligenceError();
       return provider;
     },
@@ -589,7 +590,7 @@ export async function handleDesignAgentConversationPost(request, deps = {}) {
   let services = null;
   const getService = async (name) => {
     if (deps[name] !== undefined) return deps[name];
-    services = services || await loadEndpointServices();
+    services = services || await loadEndpointServices(identity);
     return services[name];
   };
 
@@ -937,7 +938,7 @@ export async function handleDesignAgentConversationPost(request, deps = {}) {
     const visionTextIntelligence = visionAttachments.length
       ? await (await getService('createVisionTextIntelligence'))(identity)
       : null;
-    const service = conversationServiceFactory(textProviderFactory(), visionTextIntelligence);
+    const service = conversationServiceFactory(await textProviderFactory(), visionTextIntelligence);
 
     if (wantsStream) {
       return buildConversationStreamResponse({ service, sessionReadResult: trustedSessionReadResult, message, attachments: trustedAttachments, visionAttachments, projectContext });

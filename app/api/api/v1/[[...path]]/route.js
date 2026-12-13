@@ -17,20 +17,14 @@ function cleanHeaders(request) {
     return headers;
 }
 
-// Credential source seam for the central MuAPI proxy.
-// Agency Mode always uses the server-owned MuAPI key and never touches a
-// customer credential. Non-agency (authenticated customer) traffic resolves the
-// customer's own encrypted, server-side MuAPI credential from trusted identity
-// only. An incoming browser `x-api-key` header is never a credential source.
+// Generation uses the signed-in account in every deployment mode.
 export async function resolveProxyMuApiCredential({
     identity,
     agencyMode = isAgencyModeEnabled(),
     getServerKey = getServerMuApiKey,
     resolveCredential = resolveProviderCredential,
 } = {}) {
-    if (agencyMode) {
-        return getServerKey();
-    }
+
 
     return resolveCredential({
         accountId: identity?.accountId,
@@ -107,7 +101,7 @@ async function proxyMuApiRequest(request, { params }, dependencies) {
 
     const auth = await requireCreatorIdentity(request);
     if (auth.response) return auth.response;
-    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: agencyMode });
+    const rateLimit = requireCreatorOsRateLimit(request, auth.identity, { agencyFunded: false });
     if (rateLimit) return rateLimit;
     const slug = await params;
     const targetUrl = buildTargetUrl(request, slug.path);

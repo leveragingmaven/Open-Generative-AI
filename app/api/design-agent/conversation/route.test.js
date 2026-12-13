@@ -680,7 +680,7 @@ test('returns a sanitized 502 when text intelligence execution fails', async () 
 
 test('default services build an absolute MuAPI base path and inject the x-api-key', async () => {
   await withEnv({ MUAPI_BASE_URL: 'https://muapi.example.test', MUAPI_API_KEY: 'k-test', ...TEST_DB_ENV }, async () => {
-    const services = await loadEndpointServices();
+    const services = await loadEndpointServices({accountId:'alice'},async id=>id.accountId==='alice'?'member-test':null);
     const reader = services.conversationReader;
     const provider = reader.designAgentProvider;
 
@@ -698,7 +698,7 @@ test('default services build an absolute MuAPI base path and inject the x-api-ke
       globalThis.fetch = originalFetch;
     }
     assert.match(seen[0][0], /^https:\/\/muapi\.example\.test\/api\/v1\/creative-agent\/sessions\/session-1\/messages$/);
-    assert.equal(seen[0][1].headers.get('x-api-key'), 'k-test');
+    assert.equal(seen[0][1].headers.get('x-api-key'), 'member-test');
   });
 });
 
@@ -724,21 +724,18 @@ test('default text provider reuses the validated preparation config and fails cl
     MAVENSYNC_OPENAI_API_KEY: undefined,
   }, async () => {
     const services = await loadEndpointServices();
-    assert.throws(() => services.createTextProvider(), (error) => error.code === 'creative_intelligence_not_configured');
+    await assert.rejects(() => services.createTextProvider(), (error) => error.code === 'creative_intelligence_not_configured');
   });
 });
 
-test('default text provider is configured from the same environment variables as preparation', async () => {
+test('personal text provider cannot inherit server credentials', async () => {
   await withEnv({
     OPENAI_COMPATIBLE_BASE_URL: 'https://llm.example.test/v1',
     MAVENSYNC_OPENAI_MODEL: 'mavensync-model-x',
     OPENAI_API_KEY: 'sk-test',
   }, async () => {
     const services = await loadEndpointServices();
-    const provider = services.createTextProvider();
-    assert.equal(provider.config.endpoint, 'https://llm.example.test/v1');
-    assert.equal(provider.config.model, 'mavensync-model-x');
-    assert.equal(provider.config.serverKey, 'sk-test');
+    await assert.rejects(()=>services.createTextProvider(),{code:'creative_intelligence_not_configured'});
   });
 });
 

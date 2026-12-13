@@ -30,7 +30,6 @@ export async function resolveProviderCredential({ accountId, creatorIdentityKey,
     if (!record) throw credentialError(`provider_credential_required:${provider}`);
     credential = decryptProviderCredential(record.ciphertext);
   }
-  else if (provider === 'openai') credential = environment('OPENAI_API_KEY') || environment('MAVENSYNC_OPENAI_API_KEY');
   else throw credentialError('unsupported_provider_credential');
 
   if (!credential) throw credentialError(`provider_credential_unavailable:${provider}`);
@@ -44,4 +43,16 @@ export function credentialResolutionMetadata({ providerId, operation } = {}) {
     operation: String(operation || '').trim(),
     source: ['muapi', 'kie', 'fal', 'openrouter'].includes(normalizedProvider.toLowerCase()) ? 'server_account_credential' : 'server_environment',
   };
+}
+
+export async function memberMuKey(identity) {
+  try {
+    return await resolveProviderCredential({ accountId:identity?.accountId, creatorIdentityKey:identity?.identityKey, providerId:'muapi' });
+  } catch { return null; }
+}
+
+export async function memberTextConfig(identity) {
+  const key=await resolveProviderCredential({accountId:identity?.accountId,creatorIdentityKey:identity?.identityKey,providerId:'openrouter'});
+  return {OPENAI_COMPATIBLE_BASE_URL:'https://openrouter.ai/api/v1',
+    OPENAI_API_KEY:key,MAVENSYNC_OPENAI_MODEL:process.env.CREATOR_OPENROUTER_MODEL || 'openai/gpt-4o-mini'};
 }

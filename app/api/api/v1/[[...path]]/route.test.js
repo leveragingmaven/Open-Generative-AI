@@ -55,7 +55,7 @@ const buildCredentialErrorResponse = new Function(
 
 const identity = { accountId: 'acct-1', identityKey: 'creator-identity-1', creatorId: 'creator-1' };
 
-test('agency mode uses the server MuAPI key and never resolves a customer credential', async () => {
+test('agency deployment uses only member MuAPI credentials', async () => {
   let resolverCalls = 0;
   const resolveProxyMuApiCredential = buildSeam(
     () => true,
@@ -64,8 +64,8 @@ test('agency mode uses the server MuAPI key and never resolves a customer creden
   );
 
   const key = await resolveProxyMuApiCredential({ identity });
-  assert.equal(key, 'server-agency-key');
-  assert.equal(resolverCalls, 0);
+  assert.equal(key, 'customer-key');
+  assert.equal(resolverCalls, 1);
 });
 
 test('non-agency mode resolves the encrypted MuAPI credential from accountId + identityKey', async () => {
@@ -187,7 +187,7 @@ test('credential error responses never interpolate resolver internals', () => {
   assert.equal(routeSource.includes("return credentialResolutionErrorResponse({ code: 'provider_credential_required:muapi' });"), true);
 });
 
-test('agency mode still fails safely when the server key is absent', async () => {
+test('member credentials work without a deployment key', async () => {
   let resolverCalls = 0;
   const resolveProxyMuApiCredential = buildSeam(
     () => true,
@@ -195,8 +195,8 @@ test('agency mode still fails safely when the server key is absent', async () =>
     async () => { resolverCalls += 1; return 'customer-key'; },
   );
 
-  assert.equal(await resolveProxyMuApiCredential({ identity }), '');
-  assert.equal(resolverCalls, 0);
+  assert.equal(await resolveProxyMuApiCredential({ identity }), 'customer-key');
+  assert.equal(resolverCalls, 1);
   assert.equal(routeSource.includes('if (agencyMode && !apiKey)'), true);
   assert.equal(routeSource.includes('missingApiKeyResponse()'), true);
 });

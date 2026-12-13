@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PersistentPublishingCenter, existingBrowserDrafts } from "../lib/publishing/PersistentPublishingCenter.js";
+import { PersistentPublishingCenter } from "../lib/publishing/PersistentPublishingCenter.js";
 import DmAutomationPanel from "./DmAutomationPanel.jsx";
 import GhlHubPublishingAccounts from "./GhlHubPublishingAccounts.jsx";
 import { publishingProviderRegistry } from "../lib/publishing/PublishingProviderRegistry.js";
@@ -424,8 +424,7 @@ export default function PublishingStudio() {
     try {
       await center.refreshDrafts();
       if (centerRef.current !== center) return;
-      setBrowserDrafts(window.localStorage.getItem(`publishing-draft-imported:${center.accountId}`)
-        ? [] : existingBrowserDrafts(window.localStorage));
+      setBrowserDrafts([]); // Legacy browser drafts have no verified owner.
       const localAssets = center.getAvailableAssets();
       let durableAssets = [];
       let durableFailed = false;

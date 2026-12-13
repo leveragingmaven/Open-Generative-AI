@@ -1,3 +1,4 @@
+import { memberMuKey } from '../../../../../src/lib/providerCredentialResolver.js';
 import { getMuApiBaseUrl, getServerMuApiKey, isAgencyModeEnabled } from '../../../../../src/lib/agencyMode.js';
 import { requireCreatorIdentity } from '../../../../../src/lib/creatorOsAuth.js';
 import { requireCreatorOsRateLimit } from '../../../../../src/lib/creatorOsRateLimit.js';
@@ -6,12 +7,7 @@ import {
     DesignAgentSessionOwnershipService,
 } from '../../../../../src/lib/designAgentSessionOwnership.js';
 
-function getApiKey(request) {
-    const serverKey = getServerMuApiKey();
-    if (serverKey) return serverKey;
-    if (isAgencyModeEnabled()) return null;
-    return request.headers.get('x-api-key') || null;
-}
+
 
 function cleanHeaders(request) {
     const headers = new Headers(request.headers);
@@ -103,13 +99,13 @@ export async function handleCreativeAgentProxyRequest(
         fetchImpl = globalThis.fetch,
         ownershipService = new DesignAgentSessionOwnershipService(),
         baseUrl = getMuApiBaseUrl(),
-        apiKey = getApiKey(request),
+        apiKey: injectedKey,
         agencyMode = isAgencyModeEnabled(),
     } = {},
 ) {
     const auth = await authenticate(request);
     if (auth.response) return auth.response;
-    const limited = await rateLimit(request, auth.identity, { agencyFunded: agencyMode });
+    const limited = await rateLimit(request, auth.identity, { agencyFunded: false });
     if (limited) return limited;
 
     const slug = await params;
@@ -128,6 +124,8 @@ export async function handleCreativeAgentProxyRequest(
         return ownershipError(error) || jsonError('Design Agent session ownership is unavailable.', 503, 'design_session_ownership_unavailable');
     }
 
+    const apiKey = injectedKey ?? await memberMuKey(auth.identity);
+    if(!apiKey)return jsonError('Connect MuAPI in Settings.',409);
     if (agencyMode && !apiKey) return jsonError('MUAPI_API_KEY is not configured.', 500);
     const { search } = new URL(request.url);
     const targetUrl = `${String(baseUrl).replace(/\/+$/, '')}/api/v1/creative-agent/${path}${search}`;

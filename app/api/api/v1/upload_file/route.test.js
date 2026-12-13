@@ -95,11 +95,11 @@ test('a browser-supplied x-api-key is neither read nor forwarded by an upload', 
   assert.match(routeSource, /resolveProxyMuApiCredential\(\{ identity \}\)/);
 });
 
-test('agency uploads keep using the server key and never resolve a customer credential', async () => {
+test('agency uploads use only the authenticated member key', async () => {
   let resolverCalls = 0;
   const seam = buildProxySeam(() => true, () => 'server-muapi-key', async () => { resolverCalls += 1; return 'customer-key'; });
-  assert.equal(await seam({ identity }), 'server-muapi-key');
-  assert.equal(resolverCalls, 0);
+  assert.equal(await seam({ identity }), 'customer-key');
+  assert.equal(resolverCalls, 1);
 });
 
 test('a missing customer credential fails with the same actionable response as the proxy', () => {

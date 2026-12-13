@@ -393,7 +393,7 @@ export default function AssetLibraryStudio() {
     setRemovingId(asset.id);
     setAssetActionError(null);
     try {
-      const drafts = await fetchPublishingDrafts({ includeUnimportedBrowserDrafts: true });
+      const drafts = await fetchPublishingDrafts();
       if (isAssetReferencedByPublishingDrafts(asset.id, drafts)) {
         setAssetActionError("This asset is used by a saved publishing draft. Remove it from that draft before deleting the asset.");
         return;

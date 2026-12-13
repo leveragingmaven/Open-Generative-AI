@@ -1,3 +1,4 @@
+import {memberTextConfig,memberMuKey} from '../../../../src/lib/providerCredentialResolver.js';
 import { requireCreatorIdentity } from '../../../../src/lib/creatorOsAuth.js';
 import { requireCreatorOsRateLimit } from '../../../../src/lib/creatorOsRateLimit.js';
 import {
@@ -43,6 +44,7 @@ const SAFE_PREPARATION_ERRORS = new Map([
 ]);
 
 function errorResponse(error) {
+  if(String(error?.code||'').startsWith('provider_credential_'))return Response.json({error:'Connect your OpenRouter key in Creator OS settings.',code:'member_provider_required'},{status:409});
   const safePreparationError = SAFE_PREPARATION_ERRORS.get(error?.code);
   const status = error?.status || safePreparationError?.status || (error?.code === 'creator_os_auth_required' ? 401 : 422);
   const safeCodes = new Set([
@@ -64,7 +66,7 @@ function errorResponse(error) {
 export function createServerDesignAgentProvider({
   fetchImpl = globalThis.fetch,
   baseUrl = getMuApiBaseUrl(),
-  apiKey = getServerMuApiKey(),
+  apiKey,
 } = {}) {
   return new MuApiDesignAgentProvider({
     basePath: `${String(baseUrl).replace(/\/+$/, '')}/api/v1/creative-agent`,
@@ -86,7 +88,7 @@ export function createConversationExecutionService({
   designAgentProvider = createServerDesignAgentProvider(),
   designAgentOwnershipService = new DesignAgentSessionOwnershipService(),
   intentExtractionService,
-  textIntelligence = createServerTextIntelligence(),
+  textIntelligence = createServerTextIntelligence({env:{}}),
   preparationService,
   issueApproval,
   normalizeAuthorizedRequest,
@@ -132,7 +134,18 @@ export async function handleAgentExecutionFromConversationPost(request, { identi
     }));
   }
   try {
-    const result = await (service || createConversationExecutionService()).prepare({
+    let selected = service;
+    if (!selected) {
+      const env = await memberTextConfig(identity);
+      const apiKey = await memberMuKey(identity);
+      if (!apiKey) return Response.json({error:'Connect your MuAPI key in Creator OS settings.'},{status:409});
+      selected = createConversationExecutionService({
+        textIntelligence:createServerTextIntelligence({env}),
+        designAgentProvider:createServerDesignAgentProvider({apiKey}),
+        genericConversationReader:new MuApiConversationReader({apiKey}),
+      });
+    }
+    const result = await selected.prepare({
       agentId: payload.agentId,
       conversationId: payload.conversationId,
       identity,
@@ -151,7 +164,8 @@ export async function handleAgentExecutionFromConversationRoute(
 ) {
   const auth = await authenticate(request);
   if (auth.response) return auth.response;
-  const limited = await rateLimit(request, auth.identity);
+  // Conversation history and preparation use server credentials. Never infer funding from the request body.
+  const limited = await rateLimit(request, auth.identity, { agencyFunded: false });
   if (limited) return limited;
   return handleAgentExecutionFromConversationPost(request, { ...options, identity: auth.identity });
 }

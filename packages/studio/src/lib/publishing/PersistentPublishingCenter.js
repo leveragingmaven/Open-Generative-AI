@@ -1,3 +1,4 @@
+import { readPublishingHistory } from "./publishingHistory.js";
 import { PublishingCenterMVP } from "./PublishingCenterMVP.js";
 import { PUBLISHING_DRAFTS_KEY, PUBLISHING_STATUS, normalizePublishingDraft, normalizePublishingStatus } from "./publishingTypes.js";
 
@@ -26,12 +27,16 @@ async function requestDrafts(method = "GET", body) {
   }
 }
 
-export async function fetchPublishingDrafts({ includeUnimportedBrowserDrafts = false } = {}) {
+export async function fetchPublishingSnapshot() {
   const { accountId, drafts } = await requestDrafts();
   const records = drafts.map(({ draft }) => normalizePublishingDraft(draft));
-  if (includeUnimportedBrowserDrafts && !globalThis.localStorage.getItem(`publishing-draft-imported:${accountId}`)) {
-    records.push(...existingBrowserDrafts(globalThis.localStorage));
-  }
+  const scoped = draftSnapshot(globalThis.localStorage);
+  scoped.bindAccount(accountId);
+  return { records, history: readPublishingHistory(scoped) };
+}
+
+export async function fetchPublishingDrafts() {
+  const { records } = await fetchPublishingSnapshot();
   return records;
 }
 
@@ -49,17 +54,26 @@ export function existingBrowserDrafts(storage) {
 
 function draftSnapshot(storage) {
   let drafts = "[]";
+  let prefix;
+  const scopedKey = key => {
+    if (!prefix) throw new Error("Sign in before using publishing storage.");
+    return prefix + key;
+  };
   // Existing Publishing operations can still work synchronously with a snapshot.
   // Drafts never read from or write to localStorage through this adapter.
   return {
-    getItem: key => key === PUBLISHING_DRAFTS_KEY ? drafts : storage.getItem(key),
+    bindAccount(id) {
+      if (!['string','number'].includes(typeof id) || !String(id).trim()) throw new Error("Missing publishing account.");
+      prefix = "publishing:" + encodeURIComponent(String(id)) + ":";
+    },
+    getItem: key => key === PUBLISHING_DRAFTS_KEY ? drafts : prefix ? storage.getItem(scopedKey(key)) : null,
     setItem: (key, value) => {
       if (key === PUBLISHING_DRAFTS_KEY) drafts = value;
-      else storage.setItem(key, value);
+      else storage.setItem(scopedKey(key), value);
     },
     removeItem: key => {
       if (key === PUBLISHING_DRAFTS_KEY) drafts = "[]";
-      else storage.removeItem(key);
+      else storage.removeItem(scopedKey(key));
     },
   };
 }
@@ -93,6 +107,7 @@ export class PersistentPublishingCenter extends PublishingCenterMVP {
       this.setRecords([]);
       throw new Error("Your signed-in account changed. Reload Publishing.");
     }
+    this.storage.bindAccount(accountId);
     this.accountId = accountId;
     this.setRecords(drafts.sort((a, b) => String(b.draft.updatedAt || "").localeCompare(String(a.draft.updatedAt || ""))));
   }

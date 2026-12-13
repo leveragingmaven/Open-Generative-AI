@@ -257,7 +257,7 @@ test('the Queue distinguishes cancelling a scheduled post from deleting a draft'
   const source = fs.readFileSync(new URL('../../components/PublishingStudio.jsx', import.meta.url), 'utf8');
   // Delete cancels the provider schedule first and reports honestly when it could not.
   assert.match(source, /centerRef\.current\.providerScheduleFor\(draft\)/);
-  assert.match(source, /await centerRef\.current\.deleteDraftSafely\(draft\.id\)/);
+  assert.match(source, /await persistDraftAction\(center => center\.deleteDraftSafely\(draft\.id\), draft\)/);
   assert.match(source, /This first cancels its Maven Social schedule so it cannot publish/);
   assert.match(source, /may still publish in Maven Social/);
   // The two destructive actions are labelled apart and locked while either is running.

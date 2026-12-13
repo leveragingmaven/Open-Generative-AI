@@ -1,13 +1,9 @@
+import { memberMuKey } from '@/src/lib/providerCredentialResolver.js';
 import { NextResponse } from 'next/server';
 import { getMuApiBaseUrl, getServerMuApiKey, isAgencyModeEnabled } from '@/src/lib/agencyMode';
 import { requireCreatorIdentity } from '@/src/lib/creatorOsAuth';
 
-function getApiKey(request) {
-    const serverKey = getServerMuApiKey();
-    if (serverKey) return serverKey;
-    if (isAgencyModeEnabled()) return null;
-    return request.headers.get('x-api-key') || null;
-}
+
 
 function cleanHeaders(request) {
     const headers = new Headers(request.headers);
@@ -27,7 +23,8 @@ export async function GET(request) {
     const targetUrl = `${getMuApiBaseUrl().replace(/\/+$/, '')}/app/get_file_upload_url${search}`;
 
     const headers = cleanHeaders(request);
-    const apiKey = getApiKey(request);
+    const apiKey = await memberMuKey(auth.identity);
+    if(!apiKey)return Response.json({error:'Connect MuAPI in Settings.'},{status:409});
     if (isAgencyModeEnabled() && !apiKey) {
         return NextResponse.json({ error: 'MUAPI_API_KEY is not configured.' }, { status: 500 });
     }

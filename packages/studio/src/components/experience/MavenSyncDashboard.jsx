@@ -4,8 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CampaignStore } from "../../lib/campaigns/CampaignStore.js";
 import { useActiveCampaign } from "../../lib/campaigns/CampaignContext.js";
 import { localAssetManager } from "../../lib/intelligence/AssetManager.js";
-import { readPublishingHistory } from "../../lib/publishing/publishingHistory.js";
-import { fetchPublishingDrafts } from "../../lib/publishing/PersistentPublishingCenter.js";
+import { fetchPublishingSnapshot } from "../../lib/publishing/PersistentPublishingCenter.js";
 import { SKILL_LIBRARY } from "../../lib/skills/index.js";
 import { listTwins } from "../../lib/twin/TwinStore.js";
 import { TABS, WORKSPACE_MENU_GROUPS, AI_WORKSPACE_IDS } from "../../studioNavigation.js";
@@ -156,8 +155,8 @@ export default function MavenSyncDashboard({ motionCarouselAllowed = false } = {
     try { setAssets(localAssetManager.listAssets()); } catch { setAssets([]); }
     try { setTwins(listTwins()); } catch { setTwins([]); }
     let active = true;
-    fetchPublishingDrafts().then(records => { if (active) setPublishingDrafts(records); }).catch(() => {});
-    try { setPublishingHistory(readPublishingHistory()); } catch { setPublishingHistory([]); }
+    fetchPublishingSnapshot().then(({records, history}) => { if (active) { setPublishingDrafts(records); setPublishingHistory(history); } }).catch(() => {});
+
     return () => { active = false; };
   }, []);
 

@@ -1,4 +1,21 @@
-export function readJson(key, fallback = null, storage = globalThis?.localStorage) {
+// Browser-only. Bind before mounting the signed-in shell. Never adopt ownerless browser records.
+let active;
+export function bindMemberStorage(identityKey) {
+  if (typeof window === "undefined" || typeof identityKey !== "string" || !identityKey.trim()) throw new Error("A signed-in member is required");
+  const prefix = "creator:" + encodeURIComponent(identityKey) + ":";
+  const scoped = {
+    getItem: key => window.localStorage.getItem(prefix + key),
+    setItem: (key, value) => window.localStorage.setItem(prefix + key, value),
+    removeItem: key => window.localStorage.removeItem(prefix + key),
+  };
+  active = scoped;
+  return () => { if (active === scoped) active = undefined; };
+}
+function memberStorage() {
+  return typeof window === "undefined" ? globalThis.localStorage : active;
+}
+
+export function readJson(key, fallback = null, storage = memberStorage()) {
   if (!key || !storage) return fallback;
   try {
     const raw = storage.getItem(key);
@@ -9,7 +26,7 @@ export function readJson(key, fallback = null, storage = globalThis?.localStorag
   }
 }
 
-export function writeJson(key, value, storage = globalThis?.localStorage) {
+export function writeJson(key, value, storage = memberStorage()) {
   if (!key || !storage) return false;
   try {
     storage.setItem(key, JSON.stringify(value));
@@ -20,7 +37,7 @@ export function writeJson(key, value, storage = globalThis?.localStorage) {
   }
 }
 
-export function removeItem(key, storage = globalThis?.localStorage) {
+export function removeItem(key, storage = memberStorage()) {
   if (!key || !storage) return false;
   try {
     storage.removeItem(key);
