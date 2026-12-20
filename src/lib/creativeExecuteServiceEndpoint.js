@@ -45,7 +45,7 @@ function trustedServiceMetadata(payload) {
     : {};
   const candidate = metadata.knowledgePack;
   const summary = candidate && typeof candidate === 'object' && !Array.isArray(candidate) && typeof candidate.summary === 'string'
-    ? candidate.summary.replace(/\s+/g, ' ').trim().slice(0, 6000)
+    ? candidate.summary.trim()
     : '';
   return {
     ...metadata,
@@ -159,6 +159,7 @@ export async function handleServiceExecutePost(request, { identity, preparationS
   const conversationId = String(payload.conversationId || `chat:${idempotencyKey}`).trim();
   const requestId = `service-execution:${idempotencyKey}`;
   const metadata = trustedServiceMetadata(payload);
+  if (metadata.knowledgePack?.summary?.length > 6000) return errorResponse({code:'knowledge_context_too_long',status:422});
   const trustedPayload = { ...payload, metadata };
 
   const repo = jobRepository || new MySqlCreativeJobRepository();

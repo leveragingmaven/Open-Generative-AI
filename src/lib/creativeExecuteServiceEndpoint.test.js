@@ -126,9 +126,11 @@ test('execute: service-only Knowledge Pack is bounded, trusted, and survives aut
       };
     },
   };
-  const result = await run(makeProposal({
+  const oversized = await run(makeProposal({
     metadata: { knowledgePack: { summary: `Brand DNA: Precise Current Offer: Launch Lab ${'x'.repeat(7000)}`, source: 'caller-value' } },
   }), { deps });
+  assert.equal(oversized.status,422);
+  const result=await run(makeProposal({metadata:{knowledgePack:{summary:'Brand DNA: Precise\nCurrent Offer: Launch Lab'}}}),{deps});
   assert.equal(result.status, 202);
   assert.equal(approvalFields.includes('idempotencyKey'), false);
   assert.equal(approvalFields.includes('delegatedAuthority'), false);

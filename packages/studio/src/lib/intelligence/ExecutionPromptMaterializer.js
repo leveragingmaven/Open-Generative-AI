@@ -59,7 +59,7 @@ function meaningfulText(value) {
 function trustedKnowledgePackSummary(request) {
   const pack = request?.metadata?.knowledgePack;
   if (pack?.trustedBy !== "maven-harness-service") return null;
-  return meaningfulText(pack.summary)?.slice(0, 6000) || null;
+  return typeof pack.summary === "string" ? pack.summary.trim() || null : null;
 }
 
 function sentence(value) {
@@ -171,7 +171,10 @@ export function materializeExecutionInputs({ plan = {}, request = {}, inputs = {
   if (composed.prompt?.length > limit) throw new ExecutionPromptMaterializationError("execution_prompt_too_long");
   const contextPrefix = " Business context (trusted): ";
   const contextBudget = Math.max(0, limit - (composed.prompt?.length || 0) - contextPrefix.length);
-  const knowledgePackSummary = trustedKnowledgePackSummary(request)?.slice(0, contextBudget) || null;
+  const knowledgePackSummary = trustedKnowledgePackSummary(request);
+  if (knowledgePackSummary && knowledgePackSummary.length > Math.min(6000, contextBudget)) {
+    throw new ExecutionPromptMaterializationError("knowledge_context_too_long");
+  }
   const providerPrompt = composed.prompt && knowledgePackSummary
     ? `${composed.prompt}${contextPrefix}${knowledgePackSummary}`
     : composed.prompt;

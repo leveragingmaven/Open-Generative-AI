@@ -14,7 +14,8 @@ RUN npm install
 FROM deps AS builder
 COPY . .
 RUN npm run build:packages
-RUN npm run build
+# Use the licensed Inter assets from the verified release for offline Next.js font resolution.
+RUN NEXT_FONT_GOOGLE_MOCKED_RESPONSES=/app/release-assets/inter/inter.json npm run build
 
 # Production runner
 FROM base AS runner
@@ -28,6 +29,7 @@ RUN apk add --no-cache ffmpeg font-dejavu
 RUN ffmpeg -version > /dev/null && fc-match -f '%{family}\n' serif | grep -q 'DejaVu Serif'
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
+COPY --from=builder /app/release-assets/inter/OFL.txt ./public/inter-OFL.txt
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/scripts ./scripts

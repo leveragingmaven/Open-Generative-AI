@@ -4,6 +4,7 @@ import { knowledgeContextRouter } from "./KnowledgeContextRouter.js";
 // Knowledge selection remains owned by KnowledgeContextRouter.
 
 const IDENTITY_DOMAINS = [
+  "authority", "offer", "offerFoundation", "frameworks", "griller",
   "brand",
   "voice",
   "audience",

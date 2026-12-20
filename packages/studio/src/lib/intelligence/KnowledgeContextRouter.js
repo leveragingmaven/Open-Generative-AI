@@ -29,7 +29,11 @@ export class KnowledgeContextRouter {
       packId: pack.id,
       packVersion: pack.version,
       updatedAt: pack.updatedAt,
-      brand: include("brand", BRAND_TERMS.test(text)) ? pack.domains.brand : null,
+      ...Object.fromEntries(["authority", "offer", "offerFoundation", "frameworks", "griller"]
+        .filter(key => pack.domains[key] != null && include(key, key === "griller" ? false :
+          key.startsWith("offer") ? offerRelevant : WRITING_TERMS.test(text) || offerRelevant))
+        .map(key => [key, pack.domains[key]])),
+      brand: include("brand", BRAND_TERMS.test(text) || WRITING_TERMS.test(text) || offerRelevant) ? pack.domains.brand : null,
       voice: include("voice", WRITING_TERMS.test(text)) ? pack.domains.voice : null,
       audience: include("audience", WRITING_TERMS.test(text)) ? pack.domains.audience : null,
       ip: include("ip", WRITING_TERMS.test(text)) ? pack.domains.ip : null,

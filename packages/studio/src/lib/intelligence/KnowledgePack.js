@@ -16,6 +16,8 @@ export function createKnowledgePack(input = {}) {
     version: input.version ?? 1,
     updatedAt: input.updatedAt || now(),
     domains: {
+      ...Object.fromEntries(["authority", "offer", "offerFoundation", "frameworks", "griller"]
+        .filter(key => input.domains?.[key] != null).map(key => [key, input.domains[key]])),
       brand: input.domains?.brand ?? input.brand ?? null,
       voice: input.domains?.voice ?? input.voice ?? null,
       audience: input.domains?.audience ?? input.audience ?? null,

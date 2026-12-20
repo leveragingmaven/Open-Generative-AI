@@ -40,8 +40,10 @@ export function normalizeHubKnowledgePack(input) {
   if (ipLibrary.length) ip.ipLibrary = ipLibrary;
 
   const domains = {
-    brand: null,
-    voice: null,
+    brand: clone(input.domains?.brand ?? null),
+    voice: clone(input.domains?.voice ?? null),
+    ...(input.domains?.griller ? { griller: clone(input.domains.griller) } : {}),
+    ...(input.domains?.offerFoundation ? { offerFoundation: clone(input.domains.offerFoundation) } : {}),
     audience: hasContent(input.domains?.audience) ? clone(input.domains.audience) : null,
     offer: hasContent(input.domains?.offer) ? clone(input.domains.offer) : null,
     authority: hasContent(input.domains?.authority) ? clone(input.domains.authority) : null,

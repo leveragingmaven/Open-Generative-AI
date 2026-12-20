@@ -163,3 +163,11 @@ test("specialist instructions remain separate and authoritative", () => {
   assert.equal(modelRequest.taskContext.specialistInstructions, undefined);
   assert.equal(JSON.stringify(modelRequest).match(/Authoritative specialist/g)?.length, 1);
 });
+
+test("preserve Hub specialist domains through normalization and explicit selection", () => {
+  const domains = { brand:"Identity",voice:"Exact phrase",authority:"The Preparation Trap",offer:"Positioning",offerFoundation:"EXTRACTED",frameworks:[{title:"Named method"}],griller:"Deferred" };
+  const pack = normalizeHubKnowledgePack({...hubPack,domains});
+  const selected = new KnowledgeContextRouter().select(pack,{knowledgeDomains:Object.keys(domains)});
+  for(const [key,value] of Object.entries(domains)) assert.deepEqual(selected[key],value);
+  assert.equal(selected.selectedOffer,null);
+});

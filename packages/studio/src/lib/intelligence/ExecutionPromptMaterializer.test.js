@@ -5,15 +5,12 @@ import {
   materializeExecutionInputs,
 } from "./ExecutionPromptMaterializer.js";
 
-test("bounds optional business context while preserving the complete creative request", () => {
+test("rejects oversized trusted context without truncation", () => {
   const prompt = "Build Your AI Workspace Your Way. " + "Design guidance. ".repeat(10);
-  const result = materializeExecutionInputs({
+  assert.throws(() => materializeExecutionInputs({
     inputs: { prompt }, maxPromptCharacters: 3000,
     request: { metadata: { knowledgePack: { trustedBy: "maven-harness-service", summary: "Business context. ".repeat(400) } } },
-  });
-  assert.ok(result.inputs.prompt.startsWith(prompt));
-  assert.equal(result.inputs.prompt.length, 3000);
-  assert.equal(result.metadata.usedTrustedKnowledgePack, true);
+  }), { code: "knowledge_context_too_long" });
 });
 
 test("does not silently truncate an oversized creative instruction", () => {
