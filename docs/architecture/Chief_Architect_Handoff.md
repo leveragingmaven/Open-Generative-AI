@@ -1,12 +1,12 @@
 # Chief Architect Handoff — MavenSync Creative Operating System
 
-**Status:** Onboarding reference for the incoming Chief Architect
+**Status:** Historical onboarding snapshot. For current implementation routes, start with the [repository guide](../../AGENTS.md). Verify deployment state against the running revision.
 
 **Purpose:** Transfer the complete mental model of the MavenSync Creative Operating System: what the platform is, why every major component exists, how information flows, what the boundaries are, and what the organization believes about architecture.
 
 **Implementation posture:** This document describes the architecture that exists today. It recommends no new features, no redesign, and no new subsystems. Future work extends within the boundaries described here.
 
-**Primary sources:** [Creative OS Architecture v1](../Creative_OS_Architecture_v1.md) (authoritative master), [Design Principles](Design_Principles.md), [Domain Model](Domain_Model.md), [Roadmap](Roadmap.md), [Studio Contract](Studio_Contract.md), [Provider Contract](Provider_Contract.md), [BUILD_STATUS.md](../BUILD_STATUS.md), and the engine specifications in this library.
+**Primary sources:** [Creative OS Architecture v1](../../Creative_OS_Architecture_v1.md) (authoritative master), [Design Principles](Design_Principles.md), [Domain Model](Domain_Model.md), [Roadmap](Roadmap.md), [Studio Contract](Studio_Contract.md), [Provider Contract](Provider_Contract.md), [BUILD_STATUS.md](../../BUILD_STATUS.md), and the engine specifications in this library.
 
 ---
 
@@ -410,7 +410,7 @@ Definition of architectural readiness (master §14) remains the target: canonica
 
 ## 11. Technical Debt / Current State
 
-Authoritative current state: [BUILD_STATUS.md](../BUILD_STATUS.md). Summary:
+This handoff summarizes [build history](../../BUILD_STATUS.md) at the time of writing.
 
 - **Phase status:** Phase 4 "MuAPI Social Publishing and Scheduler Foundation" is completed. Phases 2–5 foundations (provider abstraction, campaign, memory, capability router, execution engine, asset engine, storage/materialization, per-studio runtime bridges) are completed with passing tests.
 - **Entry point behavior:** `/studio` opens Creative OS Home (the `asset-library` tab); explicit slugs (`/studio/image`, `/studio/marketing`, `/studio/workflows`) retain their studios.

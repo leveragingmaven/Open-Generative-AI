@@ -1,5 +1,7 @@
 # Open Generative AI: Technical Documentation & Context
 
+> Upstream background. Use the [MavenSync repository guide](AGENTS.md) for current implementation routes and the [architecture library](docs/architecture/README.md) for design boundaries.
+
 This document serves as a comprehensive knowledge base for the Open Generative AI project. It details the architecture, key components, API integration patterns, and state management strategies used in the application.
 
 ## 1. Project Vision & Overview

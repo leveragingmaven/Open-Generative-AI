@@ -196,7 +196,7 @@ Storyboard approved: 5 slides · Pinterest Pin
 | `cover.png` | PNG 1080×1350 |
 | `slides-still.pdf` | valid `%PDF-1.4` |
 
-Manifest: [output/maven-motion-carousel-demo/carousel-background-manifest.json](../output/maven-motion-carousel-demo/carousel-background-manifest.json)
+Historical run output at `output/maven-motion-carousel-demo/carousel-background-manifest.json` was generated outside the tracked documentation. Its availability depends on the original run artifacts.
 
 ---
 

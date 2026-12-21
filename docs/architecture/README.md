@@ -18,7 +18,7 @@ Creative_OS_Architecture_v1.md
 
 ## Master Overview
 
-- [Creative OS Architecture v1](Creative_OS_Architecture_v1.md)
+- [Creative OS Architecture v1](../../Creative_OS_Architecture_v1.md)
 
 ## Foundation
 

@@ -62,4 +62,4 @@ The engine is planning-only. It does not execute providers, create Creative Jobs
 
 ## Related Documents
 
-[Recipe Engine](Recipe_Engine.md), [Capability Router](Capability_Router.md), [Campaign Builder](../../Creative_OS_Architecture_v1.md#12-implementation-roadmap).
+[Recipe Engine](Recipe_Engine.md), [Capability Router](Capability_Router.md), [Campaign Builder](../../../Creative_OS_Architecture_v1.md#12-implementation-roadmap).
