@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { canChooseHub, hubChoices, hubLabels, hubSelection } from "../lib/publishing/hubDraftDestinations.js";
 import { useRouter } from "next/navigation";
 import { PersistentPublishingCenter } from "../lib/publishing/PersistentPublishingCenter.js";
 import DmAutomationPanel from "./DmAutomationPanel.jsx";
@@ -491,6 +492,7 @@ export default function PublishingStudio() {
     const provider = publishingProviderRegistry.get(nextProviderId);
     const center = new PersistentPublishingCenter({ publishingProvider: provider });
     centerRef.current = center;
+    setAccounts([]);
     setProviderId(nextProviderId);
     if (nextProviderId !== PUBLISHING_PROVIDER_IDS.ZERNIO) setEngagementEntitlement(zernioEngagementEntitlement([]));
     await reload(center);
@@ -677,12 +679,11 @@ export default function PublishingStudio() {
   );
   const focusedHasPendingEdits = focusedSaveAction.hasPendingEdits;
   const focusedAttachment = focusedDraft ? draftAttachmentAvailability(focusedComposerValues, assets, { authoritative: !libraryDegraded }) : null;
-  const showHubDestination = Boolean(focusedDraft && (focusedDraft.id.startsWith("mcp-")
-    || focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB));
-  const allowCarousel = showHubDestination || (!focusedDraft && providerId === PUBLISHING_PROVIDER_IDS.GHL_HUB);
-  const hubInstagramAccounts = accountsForPlatform(hubDestinations.accounts, "instagram");
-  const focusedHubAccountId = focusedDraft?.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB
-    ? focusedComposerValues.accountIds.instagram || "" : "";
+  const showHubDestination = canChooseHub(focusedDraft);
+  const allowCarousel = focusedDraft
+    ? focusedDraft.id.startsWith("mcp-") || focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB
+    : providerId === PUBLISHING_PROVIDER_IDS.GHL_HUB;
+
   const focusedGhlDestinationMissing = focusedDraft?.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB
     && publishingScheduleIssue(focusedDraft, hubDestinations.accounts, providerPlatformId, draftEdits[focusedDraft.id]);
   const focusedPreviewAccount = focusedComposerValues?.platforms.map(platform => {
@@ -692,7 +693,7 @@ export default function PublishingStudio() {
       && accountProvider(account) === focusedDraft.provider);
   }).find(Boolean);
   useEffect(() => {
-    if (activeView !== "create" || !showHubDestination) return;
+    if (!["create", "queue"].includes(activeView) || !showHubDestination) return;
     let active = true;
     setHubDestinations({ loading: true, accounts: [], error: null });
     publishingProviderRegistry.get(PUBLISHING_PROVIDER_IDS.GHL_HUB).getConnectedAccounts().then(accounts => {
@@ -1032,24 +1033,53 @@ export default function PublishingStudio() {
     setDrafts(current => current.map(item => item.id === saved.id ? saved : item));
   };
 
-  const selectHubInstagram = async (draft, id) => {
-    const account = hubInstagramAccounts.find(item => item.id === id);
-    if (!account) return;
-    const provider = publishingProviderRegistry.get(PUBLISHING_PROVIDER_IDS.GHL_HUB);
-    const alreadyGhl = draft.provider === provider.id;
-    const platforms = [...new Set([...(alreadyGhl ? draft.platforms : []), "instagram"])];
-    const accountIds = { ...(alreadyGhl ? draft.accountIds : {}), instagram: account.id };
-    const platformOverrides = { ...(alreadyGhl ? draft.platformOverrides : {}), instagram: { accountId: account.id, accountName: account.name } };
+  const selectHubAccount = async (draft, platform, id) => {
     setBusyId(draft.id);
     try {
-      await saveDraftDestinations(draft, platforms, accountIds, platformOverrides, provider);
-      setNotice({ tone: "success", text: `${account.username || account.name} selected for Instagram.` });
+      const next = hubSelection(draft, hubDestinations.accounts, platform, id);
+      await saveDraftDestinations(draft, next.platforms, next.accountIds, next.platformOverrides,
+        publishingProviderRegistry.get(PUBLISHING_PROVIDER_IDS.GHL_HUB));
+      setNotice({ tone: "success", text: "Draft destinations saved." });
     } catch (error) {
-      setNotice({ tone: "error", text: error.message || "Unable to select this Instagram account." });
+      setNotice({ tone: "error", text: error.message || "Unable to save destinations." });
     } finally {
       setBusyId(null);
     }
   };
+
+  const hubPicker = (draft) => (
+    <fieldset disabled={busyId === draft.id || !scheduledEditPolicy(draft).canChangeDestinations}
+      className="mt-4 border-t border-[var(--ms-color-border-subtle)] pt-4">
+      <legend className="text-xs font-semibold">Publishing destinations via MavenSync Hub / GoHighLevel</legend>
+      {hubDestinations.loading ? <p role="status">Loading connected accounts…</p>
+        : hubDestinations.error ? <p role="alert">{hubDestinations.error.message}</p>
+        : <div className="grid gap-3 sm:grid-cols-2">
+          {Object.entries(hubLabels).map(([platform, label]) => {
+            const choices = hubChoices(hubDestinations.accounts, platform);
+            const selected = draft.accountIds[platform] || draft.platformOverrides[platform]?.accountId || "";
+            return <label key={platform} className="block min-w-0 text-xs">{label}
+              <select value={selected} disabled={!choices.length && !selected}
+                onChange={event => void selectHubAccount(draft, platform, event.target.value)}
+                className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white">
+                <option value="">{selected ? "Remove destination" : choices.length ? "Choose " + label : "No connected accounts"}</option>
+                {selected && !choices.some(account => account.id === selected) && <option disabled value={selected}>Account unavailable</option>}
+                {choices.map(account => <option key={account.id} value={account.id}>
+                  {account.name || account.id}{account.username && account.username !== account.name ? " · " + account.username : ""}
+                </option>)}
+              </select>
+            </label>;
+          })}
+        </div>}
+      <p className="mt-2 text-xs text-[var(--ms-color-text-secondary)]">Choose one account per platform. Changes save to this draft automatically.</p>
+    </fieldset>
+  );
+
+  const sourceButton = draft => draft.provider !== providerId && draft.provider !== PUBLISHING_PROVIDER_IDS.GHL_HUB
+    && scheduledEditPolicy(draft).canChangeDestinations && (
+      <SecondaryButton type="button" onClick={() => void switchProvider(draft.provider)}>
+        Show {publishingProviderRegistry.get(draft.provider).name} accounts
+      </SecondaryButton>
+    );
 
   const togglePlatform = async (draft, platform) => {
     try {
@@ -1652,17 +1682,10 @@ export default function PublishingStudio() {
                   </ol>}
                   {focusedAttachment?.unavailable && focusedMedia.some(item => !item.asset) ? <p role="alert" className="mt-3 text-xs text-[var(--ms-color-text-warning)]">Some previews are unavailable. The media IDs remain attached.</p> : null}
                 </div>
-                {showHubDestination && <label className="block">
-                  <span className="text-xs font-semibold">Instagram account via MavenSync Hub / GoHighLevel</span>
-                  <select value={focusedHubAccountId} disabled={hubDestinations.loading || !hubInstagramAccounts.length || busyId === focusedDraft.id || Boolean(focusedDraft.providerJobId) || !scheduledEditPolicy(focusedDraft).canChangeDestinations} onChange={event => void selectHubInstagram(focusedDraft, event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white focus-visible:border-[var(--ms-color-gold-primary)]">
-                    <option value="" disabled>{hubDestinations.loading ? "Loading Instagram accounts…" : "Choose one Instagram account"}</option>
-                    {hubInstagramAccounts.map(account => <option key={account.id} value={account.id}>{account.username && !/\s/.test(account.username) ? "@" + String(account.username).replace(/^@/, "") : account.name}</option>)}
-                  </select>
-                  {hubDestinations.error && <span role="alert" className="mt-1 block text-xs text-[var(--ms-color-error)]">{hubDestinations.error.message}</span>}
-                  {!hubDestinations.loading && !hubDestinations.error && !hubInstagramAccounts.length && <span className="mt-1 block text-xs text-[var(--ms-color-text-secondary)]">No eligible Instagram accounts found in Hub.</span>}
-                  {focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && <span className="mt-1 block text-xs text-[var(--ms-color-text-secondary)]">Create an unscheduled GHL draft here, then schedule it in GoHighLevel.</span>}
-                </label>}
-                {focusedDraft.provider === providerId && (focusedDraft.provider !== PUBLISHING_PROVIDER_IDS.GHL_HUB || !focusedComposerValues.platforms.includes("instagram")) && <fieldset><legend className="mb-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Choose accounts</legend>{scheduledEditPolicy(focusedDraft).scheduledOnProvider ? <p className="mb-2 text-[10px] leading-5 text-[var(--ms-color-gold-muted)]">{scheduledEditPolicy(focusedDraft).canEditContent ? "This post is already scheduled. Saving sends the change to your provider, and destinations stay locked while it is scheduled." : "This post is already scheduled and cannot be edited in place. Cancel the schedule to change it."}</p> : null}<div className="flex flex-wrap gap-2">{platformOptions.map((platform) => { const checked = focusedComposerValues.platforms.includes(platform.id); const account = accountForPlatform(accounts, platform.id); const disabled = !scheduledEditPolicy(focusedDraft).canChangeDestinations || !platform.enabled || (!checked && !account); return <label key={platform.id} className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-semibold transition ${disabled ? "cursor-not-allowed opacity-45" : "cursor-pointer"} ${checked ? "border-[var(--ms-color-pink-primary)] bg-[rgba(232,32,112,0.12)] text-white" : "border-[var(--ms-color-border-subtle)] bg-black/10 text-[var(--ms-color-text-secondary)]"}`} title={!platform.enabled ? `${platform.label} is not available yet.` : !account ? `Connect ${platform.label} before selecting.` : ""}><input type="checkbox" checked={checked} disabled={disabled} onChange={() => togglePlatform(focusedDraft, platform.id)} className="sr-only" />{platform.label}</label>; })}</div>{focusedComposerValues.platforms.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">{focusedComposerValues.platforms.map((platform) => { const option = platformOptions.find((item) => item.id === platform); const platformAccounts = accountsForPlatform(accounts, platform); const selectedAccount = focusedComposerValues.accountIds?.[platform] || focusedComposerValues.platformOverrides?.[platform]?.accountId || ""; return <label key={platform} className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">{option?.label || platform} account</span><select value={selectedAccount} disabled={!scheduledEditPolicy(focusedDraft).canChangeDestinations} onChange={(event) => selectAccount(focusedDraft, platform, event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]"><option value="">Choose connected account</option>{platformAccounts.map((account) => <option key={account.id} value={account.id}>{account.name || account.username || account.id}</option>)}</select></label>; })}</div>}</fieldset>}
+                {showHubDestination && hubPicker(focusedDraft)}
+                {sourceButton(focusedDraft)}
+
+                {focusedDraft.provider === providerId && focusedDraft.provider !== PUBLISHING_PROVIDER_IDS.GHL_HUB && <fieldset><legend className="mb-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Choose accounts</legend>{scheduledEditPolicy(focusedDraft).scheduledOnProvider ? <p className="mb-2 text-[10px] leading-5 text-[var(--ms-color-gold-muted)]">{scheduledEditPolicy(focusedDraft).canEditContent ? "This post is already scheduled. Saving sends the change to your provider, and destinations stay locked while it is scheduled." : "This post is already scheduled and cannot be edited in place. Cancel the schedule to change it."}</p> : null}<div className="flex flex-wrap gap-2">{platformOptions.map((platform) => { const checked = focusedComposerValues.platforms.includes(platform.id); const account = accountForPlatform(accounts, platform.id); const disabled = !scheduledEditPolicy(focusedDraft).canChangeDestinations || !platform.enabled || (!checked && !account); return <label key={platform.id} className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-semibold transition ${disabled ? "cursor-not-allowed opacity-45" : "cursor-pointer"} ${checked ? "border-[var(--ms-color-pink-primary)] bg-[rgba(232,32,112,0.12)] text-white" : "border-[var(--ms-color-border-subtle)] bg-black/10 text-[var(--ms-color-text-secondary)]"}`} title={!platform.enabled ? `${platform.label} is not available yet.` : !account ? `Connect ${platform.label} before selecting.` : ""}><input type="checkbox" checked={checked} disabled={disabled} onChange={() => togglePlatform(focusedDraft, platform.id)} className="sr-only" />{platform.label}</label>; })}</div>{focusedComposerValues.platforms.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">{focusedComposerValues.platforms.map((platform) => { const option = platformOptions.find((item) => item.id === platform); const platformAccounts = accountsForPlatform(accounts, platform); const selectedAccount = focusedComposerValues.accountIds?.[platform] || focusedComposerValues.platformOverrides?.[platform]?.accountId || ""; return <label key={platform} className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">{option?.label || platform} account</span><select value={selectedAccount} disabled={!scheduledEditPolicy(focusedDraft).canChangeDestinations} onChange={(event) => selectAccount(focusedDraft, platform, event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]"><option value="">Choose connected account</option>{platformAccounts.map((account) => <option key={account.id} value={account.id}>{account.name || account.username || account.id}</option>)}</select></label>; })}</div>}</fieldset>}
                 <div className="space-y-3 border-t border-[var(--ms-color-border-subtle)] pt-4"><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Title</span><input value={draftField(focusedDraft, "title")} onChange={(event) => updateDraftEdit(focusedDraft.id, "title", event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Optional post title" /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Caption</span><textarea value={draftField(focusedDraft, "caption")} onChange={(event) => updateDraftEdit(focusedDraft.id, "caption", event.target.value)} className="mt-2 min-h-28 w-full resize-y rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 py-3 text-xs leading-5 text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Write the caption for this post." /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">First Comment (optional)</span><textarea value={draftField(focusedDraft, "firstComment")} onChange={(event) => updateDraftEdit(focusedDraft.id, "firstComment", event.target.value)} className="mt-2 min-h-20 w-full resize-y rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 py-3 text-xs leading-5 text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Optional first comment posted after publishing. Used by Instagram, Facebook, LinkedIn, Threads, and YouTube." /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Hashtags</span><input value={draftField(focusedDraft, "hashtags")} onChange={(event) => updateDraftEdit(focusedDraft.id, "hashtags", event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="launch, product, campaign" /></label></div>
                  <div className="border-t border-[var(--ms-color-border-subtle)] pt-4">
                    <div className="mb-3"><WeeklyPlanPanel summary={composerWeekSummary} nextFreeSlot={scheduledEditPolicy(focusedDraft).scheduledOnProvider ? null : nextFreeSlot} scheduledNote={scheduledEditPolicy(focusedDraft).scheduledOnProvider ? "This post already holds an existing schedule. Use Reschedule to move it." : null} onUseNextSlot={() => applyNextSlot(focusedDraft)} /></div>
@@ -1924,7 +1947,9 @@ export default function PublishingStudio() {
                   </label>
                 </div>}
 
-                {editingInline && <fieldset className="mt-4 border-t border-[var(--ms-color-border-subtle)] pt-4">
+                {editingInline && showHubDestination && hubPicker(draft)}
+                {editingInline && sourceButton(draft)}
+                {editingInline && draft.provider === providerId && draft.provider !== PUBLISHING_PROVIDER_IDS.GHL_HUB && <fieldset className="mt-4 border-t border-[var(--ms-color-border-subtle)] pt-4">
                   <legend className="mb-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Publishing destinations</legend>
                   <div className="flex flex-wrap gap-2">
                     {platformOptions.map((platform) => {
