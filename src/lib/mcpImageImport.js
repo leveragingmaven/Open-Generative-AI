@@ -11,6 +11,7 @@ import { hostAllowed, resolveSafeAddresses } from './zernioMediaResolver.js';
 
 const FORMATS = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/webp': 'webp' };
 const CHATGPT_FILE_HOSTS = ['*.oaiusercontent.com', 'oaisdmntprcentralus.blob.core.windows.net'];
+const CHATGPT_IMAGE_HOSTS = [...CHATGPT_FILE_HOSTS, 'oaisdmntpreastus3.blob.core.windows.net'];
 
 function failure(code, status) {
   return Response.json({ code }, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -101,7 +102,7 @@ async function handleMcpMediaImport(request, {
     return fail('invalid_image_download_url', 400);
   }
   const allowedHost = downloadHosts === undefined
-    ? hostAllowed(url.hostname, CHATGPT_FILE_HOSTS)
+    ? hostAllowed(url.hostname, video ? CHATGPT_FILE_HOSTS : CHATGPT_IMAGE_HOSTS)
     : downloadHosts.includes(url.hostname);
   if (!allowedHost) {
     const hostname = /^[a-z0-9.-]{1,253}$/i.test(url.hostname) ? url.hostname : null;
