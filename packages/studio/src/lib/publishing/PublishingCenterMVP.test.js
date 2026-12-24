@@ -396,6 +396,7 @@ test("scheduleDraft rejects unsupported providers without persisting schedule me
   savePublishingDraft({ ...draft, provider: "ghl_hub" }, storage);
   const provider = new GhlHubPublishingProvider({ fetchFn: async () => { throw new Error("unexpected account request"); } });
   const center = new PublishingCenterMVP({ storage, publishingProvider: provider });
+  provider.supportsCapability = () => false;
   const scheduledAt = "2035-01-01T10:00:00.000Z";
 
   await assert.rejects(() => center.scheduleDraft(draft.id, scheduledAt), { code: "unsupported_capability" });

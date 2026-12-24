@@ -1,5 +1,6 @@
 "use client";
 
+import { hubCalendarEntries, scheduleApprovedHubDraft } from "../lib/publishing/hubSchedules.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { canChooseHub, hubChoices, hubLabels, hubSelection } from "../lib/publishing/hubDraftDestinations.js";
 import { useRouter } from "next/navigation";
@@ -9,7 +10,7 @@ import GhlHubPublishingAccounts from "./GhlHubPublishingAccounts.jsx";
 import { publishingProviderRegistry } from "../lib/publishing/PublishingProviderRegistry.js";
 import { effectivePublishingDraftStatus, isActivePublishingQueueDraft, isPublishingDraftNeedsAttention, isScheduledPublishingStatus, PUBLISHING_PROVIDER_IDS, PUBLISHING_STATUS } from "../lib/publishing/publishingTypes.js";
 import { zernioEngagementEntitlement } from "../lib/publishing/zernioEntitlements.js";
-import { draftMediaFields, orderedDraftMedia, publishingComposerValues, publishingDraftUpdateFromComposer, publishingScheduleIssue, queueEditSelection } from "../lib/publishing/publishingComposer.js";
+import { captionWithHashtags, draftMediaFields, orderedDraftMedia, publishingComposerValues, publishingDraftUpdateFromComposer, publishingScheduleIssue, queueEditSelection } from "../lib/publishing/publishingComposer.js";
 import { publishingCalendarActions, publishingCalendarDateTime, publishingCalendarDetails, publishingScheduledEditPolicy } from "../lib/publishing/publishingCalendar.js";
 import { clockPartsFromTime, resolvedScheduleTimeZone, scheduleFieldsForInstant, scheduledForFromFields, timeFromClockParts } from "../lib/publishing/scheduleTime.js";
 import { getZernioConnectionOption, ZERNIO_CONNECTION_CATALOG } from "../lib/publishing/zernioConnectionCatalog.js";
@@ -639,7 +640,27 @@ export default function PublishingStudio() {
     };
   }, []);
 
-  const scheduled = useMemo(() => drafts.filter((draft) => isScheduledPublishingStatus(draftStatus(draft))), [drafts]);
+  const [hubCalendar, setHubCalendar] = useState({ posts: null, error: null, loading: false });
+  const [hubRefresh, setHubRefresh] = useState(0);
+  useEffect(() => {
+    if (activeView !== "calendar") return;
+    let active = true;
+    setHubCalendar({ posts: null, error: null, loading: true });
+    publishingProviderRegistry.get(PUBLISHING_PROVIDER_IDS.GHL_HUB).getHubSchedules()
+      .then(posts => {
+        if (active) setHubCalendar({ posts: hubCalendarEntries(drafts, posts, resolvedScheduleTimeZone()), error: null, loading: false });
+      })
+      .catch(error => {
+        if (active) setHubCalendar({ posts: null, error: error.message || "Hub calendar unavailable.", loading: false });
+      });
+    return () => { active = false; };
+  }, [activeView, hubRefresh, drafts]);
+
+  const scheduled = useMemo(() => {
+    const local = drafts.filter(draft => isScheduledPublishingStatus(draftStatus(draft)));
+    if (activeView !== "calendar" || !hubCalendar.posts) return local;
+    return [...local.filter(d => d.provider !== PUBLISHING_PROVIDER_IDS.GHL_HUB), ...hubCalendar.posts];
+  }, [drafts, hubCalendar.posts, activeView]);
   const calendarDays = useMemo(() => monthCalendarDays(calendarMonth), [calendarMonth]);
   const scheduledByDate = useMemo(() => {
     const grouped = new Map();
@@ -941,7 +962,12 @@ export default function PublishingStudio() {
   };
 
   const draftField = (draft, field) => draftEdits[draft.id]?.[field] ?? (field === "hashtags" ? hashtagsToText(draft.hashtags) : draft[field] || "");
-  const scheduleIssueForDraft = (draft) => publishingScheduleIssue(draft, accounts, providerPlatformId, draftEdits[draft.id]);
+  const scheduleIssueForDraft = (draft) => {
+    if (draft.provider !== PUBLISHING_PROVIDER_IDS.GHL_HUB) return publishingScheduleIssue(draft, accounts, providerPlatformId, draftEdits[draft.id]);
+    if (draft.status !== PUBLISHING_STATUS.DRAFT) return "Only an unscheduled GHL draft can be scheduled.";
+    const source = providerId === draft.provider ? accounts : hubDestinations.accounts;
+    return publishingScheduleIssue(draft, source.filter(a => a.provider === draft.provider), platform => platform, draftEdits[draft.id]);
+  };
 
   const updateDraftEdit = (draftId, field, value) => {
     const base = drafts.find(draft => draft.id === draftId);
@@ -992,31 +1018,36 @@ export default function PublishingStudio() {
     }
   };
 
+  const verifyCampaignApproval = async (saved) => {
+    const campaignMatch = /^campaign-([a-f0-9]{64})-(.+)$/.exec(saved.id);
+    if (campaignMatch) {
+      const [, batchId, format] = campaignMatch;
+      if (!["instagram-static", "instagram-carousel", "facebook-post"].includes(format)) {
+        throw new Error("Export this format from Campaigns for its destination.");
+      }
+      const response = await fetch(`/api/projects/${encodeURIComponent(saved.campaignId)}/content-batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "status", batchId }),
+      });
+      const batch = await response.json().catch(() => null);
+      const item = batch?.items?.find(entry => entry.format === format);
+      if (!response.ok || !item?.approved || item.revision !== saved.draftRevision) {
+        throw new Error("Review and approve the saved revision in Campaigns first.");
+      }
+    }
+    return Boolean(campaignMatch);
+  };
+
   const sendGhlDraft = async (draft) => {
     if (!window.confirm("Approve the displayed caption, media and destinations for an unscheduled GHL draft?")) return;
     setBusyId(draft.id);
     try {
       const saved = await saveDraftEdits(draft, { silent: true });
       if (!saved) return;
-      const campaignMatch = /^campaign-([a-f0-9]{64})-(.+)$/.exec(draft.id);
-      if (campaignMatch) {
-        const [, batchId, format] = campaignMatch;
-        if (!["instagram-static", "instagram-carousel", "facebook-post"].includes(format)) {
-          throw new Error("Export this format from Campaigns for its destination.");
-        }
-        const response = await fetch(`/api/projects/${encodeURIComponent(saved.campaignId)}/content-batch`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "status", batchId }),
-        });
-        const batch = await response.json().catch(() => null);
-        const item = batch?.items?.find(entry => entry.format === format);
-        if (!response.ok || !item?.approved || item.revision !== saved.draftRevision) {
-          throw new Error("Review and approve the saved revision in Campaigns first.");
-        }
-      }
+      const campaignMatch = await verifyCampaignApproval(saved);
       const post = await persistDraftAction(center => center.sendGhlDraft(draft.id, { campaignApproved: Boolean(campaignMatch) }), saved);
-      setNotice({ tone: "success", text: `GHL draft confirmed (${post.id}). It is unscheduled. Further edits must be made in GHL.` });
+      setNotice({ tone: "success", text: `GHL draft confirmed (${post.id}). It is unscheduled. Choose Schedule to approve a delivery time.` });
       await reload();
     } catch (error) {
       setNotice({ tone: "error", text: error.message || "GHL draft was not confirmed. Check GHL before retrying." });
@@ -1237,6 +1268,10 @@ export default function PublishingStudio() {
       setNotice({ tone: "neutral", text: "Scheduling is unavailable for this account source." });
       return;
     }
+    if (draft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && draft.status !== PUBLISHING_STATUS.DRAFT) {
+      setNotice({ tone: "neutral", text: "This GHL post is no longer an unscheduled draft. Refresh Calendar." });
+      return;
+    }
     if (draft.provider !== providerId) void switchProvider(draft.provider);
     const timezone = draft.scheduledAt ? (draft.timezone || resolvedScheduleTimeZone()) : (draft.timezone && draft.timezone !== "UTC" ? draft.timezone : resolvedScheduleTimeZone());
     const initialFields = scheduleFieldsForInstant(draft.scheduledAt || new Date(Date.now() + 24 * 60 * 60 * 1000), timezone);
@@ -1398,13 +1433,37 @@ export default function PublishingStudio() {
       setNotice({ tone: "error", text: "Choose a future date and time before scheduling." });
       return;
     }
-    if (!window.confirm(`Schedule ${draftField(draft, "title") || "this draft"} for ${readableDate(scheduledFor, true)} (${scheduleTimezone})?`)) return;
+    const isHub = draft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB;
+    if (isHub) {
+      if (new Date(scheduledFor).getTime() < Date.now() + 60000) {
+        setNotice({ tone: "error", text: "Choose a time at least one minute ahead." });
+        return;
+      }
+      const values = publishingComposerValues(draft, draftEdits[draft.id]);
+      const media = orderedDraftMedia(values, assets);
+      const names = destinationLabelsFor(values).join(", ");
+      const when = publishingCalendarDateTime(scheduledFor, scheduleTimezone);
+      const caption = captionWithHashtags(values.caption, values.hashtags);
+      const link = draft.id.startsWith("campaign-") && values.link && !caption.includes(values.link) ? "\n\n" + values.link : "";
+      if (!window.confirm(["Approve and schedule in GoHighLevel?", names, when + " (" + scheduleTimezone + ")",
+        media.length + " attachments in the displayed order", caption + link,
+        "This will publish automatically at the approved time."].join("\n\n"))) return;
+    } else if (!window.confirm(`Schedule ${draftField(draft, "title") || "this draft"} for ${readableDate(scheduledFor, true)} (${scheduleTimezone})?`)) return;
     schedulePendingRef.current.add(draft.id);
     setBusyId(draft.id);
     setNotice(null);
     try {
-      const savedDraft = await saveDraftEdits(draft, { silent: true });
+      const savedDraft = isHub && !draftEdits[draft.id] ? draft : await saveDraftEdits(draft, { silent: true });
       if (!savedDraft) return;
+      if (isHub) {
+        const campaignApproved = await verifyCampaignApproval(savedDraft);
+        const confirmed = await scheduleApprovedHubDraft(centerRef.current, savedDraft, scheduledFor, scheduleTimezone,
+          { approved: true, campaignApproved });
+        setScheduleDraftId(null);
+        setNotice({ tone: "success", text: "GHL confirmed scheduled post " + confirmed.providerJobId + " for " +
+          publishingCalendarDateTime(confirmed.scheduledAt, scheduleTimezone) + " (" + scheduleTimezone + ")." });
+        return;
+      }
       await persistDraftAction(center => center.scheduleDraft(savedDraft.id, scheduledFor, scheduleTimezone), savedDraft);
       setScheduleDraftId(null);
       // The confirmation states the destination, date, time, timezone, and status, and points at the next free
@@ -1689,11 +1748,11 @@ export default function PublishingStudio() {
                 <div className="space-y-3 border-t border-[var(--ms-color-border-subtle)] pt-4"><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Title</span><input value={draftField(focusedDraft, "title")} onChange={(event) => updateDraftEdit(focusedDraft.id, "title", event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Optional post title" /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Caption</span><textarea value={draftField(focusedDraft, "caption")} onChange={(event) => updateDraftEdit(focusedDraft.id, "caption", event.target.value)} className="mt-2 min-h-28 w-full resize-y rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 py-3 text-xs leading-5 text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Write the caption for this post." /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">First Comment (optional)</span><textarea value={draftField(focusedDraft, "firstComment")} onChange={(event) => updateDraftEdit(focusedDraft.id, "firstComment", event.target.value)} className="mt-2 min-h-20 w-full resize-y rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 py-3 text-xs leading-5 text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="Optional first comment posted after publishing. Used by Instagram, Facebook, LinkedIn, Threads, and YouTube." /></label><label className="block"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--ms-color-text-muted)]">Hashtags</span><input value={draftField(focusedDraft, "hashtags")} onChange={(event) => updateDraftEdit(focusedDraft.id, "hashtags", event.target.value)} className="mt-2 min-h-10 w-full rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] bg-[var(--ms-color-background)] px-3 text-xs text-white outline-none focus:border-[var(--ms-color-gold-primary)]" placeholder="launch, product, campaign" /></label></div>
                  <div className="border-t border-[var(--ms-color-border-subtle)] pt-4">
                    <div className="mb-3"><WeeklyPlanPanel summary={composerWeekSummary} nextFreeSlot={scheduledEditPolicy(focusedDraft).scheduledOnProvider ? null : nextFreeSlot} scheduledNote={scheduledEditPolicy(focusedDraft).scheduledOnProvider ? "This post already holds an existing schedule. Use Reschedule to move it." : null} onUseNextSlot={() => applyNextSlot(focusedDraft)} /></div>
-                   {scheduledEditPolicy(focusedDraft).scheduledOnProvider ? <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--ms-radius-card-small)] border border-[rgba(212,168,88,0.24)] bg-[rgba(212,168,88,0.06)] px-3 py-2"><StatusBadge tone="gold">Scheduled {readableDate(focusedDraft.scheduledAt, true)}{focusedDraft.timezone ? ` · ${focusedDraft.timezone}` : ""}</StatusBadge>{isScheduledPublishingStatus(draftStatus(focusedDraft)) && focusedDraft.providerJobId ? <><SecondaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id} onClick={() => openSchedule(focusedDraft)} className="min-h-8 px-3 py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-40">Reschedule</SecondaryButton><SecondaryButton type="button" disabled={busyId === `cancel:${focusedDraft.id}` || busyId === `delete:${focusedDraft.id}`} onClick={() => void cancelScheduledDraft(focusedDraft)} className="min-h-8 px-3 py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-40">{busyId === `cancel:${focusedDraft.id}` ? "Cancelling..." : "Cancel Scheduled Post"}</SecondaryButton></> : null}</div> : null}
-                   <div className="flex flex-wrap gap-2">{focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && <SecondaryButton type="button" disabled={busyId === focusedDraft.id || uploadingMedia || Boolean(focusedDraft.providerJobId) || Boolean(focusedGhlDestinationMissing) || (focusedDraft.platforms.includes("instagram") && !focusedMedia.length)} onClick={() => void sendGhlDraft(focusedDraft)}>Approve &amp; Create GHL Draft</SecondaryButton>}<PrimaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id || focusedDraft.platforms.length === 0 || !scheduledEditPolicy(focusedDraft).canPublishNow} title={!scheduledEditPolicy(focusedDraft).canPublishNow ? "Already scheduled in Maven Social. Reschedule or cancel it instead of publishing another copy." : undefined} onClick={() => publishDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Publish Now</PrimaryButton><SecondaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id} onClick={() => openSchedule(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Schedule</SecondaryButton><SecondaryButton type="button" disabled={focusedSaveAction.disabled || busyId === focusedDraft.id} title={focusedSaveAction.reason} onClick={() => void saveDraftEdits(focusedDraft, { returnToQueue: true })} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">{focusedSaveAction.label}</SecondaryButton><SecondaryButton type="button" onClick={() => duplicateDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs">Duplicate</SecondaryButton><SecondaryButton type="button" disabled={busyId === focusedDraft.id || !publishingProviderRegistry.get(focusedDraft.provider).supportsCapability("schedulePost")} title="Creates a fresh unscheduled copy with the next free slot filled in. Nothing is scheduled until you confirm." onClick={() => void duplicateForNextSlot(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Duplicate for Next Slot</SecondaryButton><SecondaryButton type="button" onClick={goToQueue} className="min-h-10 px-4 py-2 text-xs">Back to Queue</SecondaryButton><button type="button" disabled={busyId === `delete:${focusedDraft.id}` || busyId === `cancel:${focusedDraft.id}`} title={focusedDraft.providerJobId && isScheduledPublishingStatus(draftStatus(focusedDraft)) ? "Cancels the Maven Social schedule first, then deletes the draft" : "Deletes this unscheduled draft"} onClick={() => void deleteDraft(focusedDraft)} className="min-h-10 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-[var(--ms-color-error)] disabled:cursor-not-allowed disabled:opacity-40">{busyId === `delete:${focusedDraft.id}` ? "Deleting..." : "Delete Draft"}</button></div>
+                   {scheduledEditPolicy(focusedDraft).scheduledOnProvider ? <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--ms-radius-card-small)] border border-[rgba(212,168,88,0.24)] bg-[rgba(212,168,88,0.06)] px-3 py-2"><StatusBadge tone="gold">Scheduled {readableDate(focusedDraft.scheduledAt, true)}{focusedDraft.timezone ? ` · ${focusedDraft.timezone}` : ""}</StatusBadge>{focusedDraft.provider !== PUBLISHING_PROVIDER_IDS.GHL_HUB && isScheduledPublishingStatus(draftStatus(focusedDraft)) && focusedDraft.providerJobId ? <><SecondaryButton type="button" disabled={busyId === focusedDraft.id || uploadingMedia || (focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && focusedDraft.status !== PUBLISHING_STATUS.DRAFT)} onClick={() => openSchedule(focusedDraft)} className="min-h-8 px-3 py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-40">Reschedule</SecondaryButton><SecondaryButton type="button" disabled={busyId === `cancel:${focusedDraft.id}` || busyId === `delete:${focusedDraft.id}`} onClick={() => void cancelScheduledDraft(focusedDraft)} className="min-h-8 px-3 py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-40">{busyId === `cancel:${focusedDraft.id}` ? "Cancelling..." : "Cancel Scheduled Post"}</SecondaryButton></> : null}</div> : null}
+                   <div className="flex flex-wrap gap-2">{focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && <SecondaryButton type="button" disabled={busyId === focusedDraft.id || uploadingMedia || Boolean(focusedDraft.providerJobId) || Boolean(focusedGhlDestinationMissing) || (focusedDraft.platforms.includes("instagram") && !focusedMedia.length)} onClick={() => void sendGhlDraft(focusedDraft)}>Approve &amp; Create GHL Draft</SecondaryButton>}<PrimaryButton type="button" disabled={focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === focusedDraft.id || focusedDraft.platforms.length === 0 || !scheduledEditPolicy(focusedDraft).canPublishNow} title={!scheduledEditPolicy(focusedDraft).canPublishNow ? "Already scheduled in Maven Social. Reschedule or cancel it instead of publishing another copy." : undefined} onClick={() => publishDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Publish Now</PrimaryButton><SecondaryButton type="button" disabled={busyId === focusedDraft.id || uploadingMedia || (focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && focusedDraft.status !== PUBLISHING_STATUS.DRAFT)} onClick={() => openSchedule(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Schedule</SecondaryButton><SecondaryButton type="button" disabled={focusedSaveAction.disabled || busyId === focusedDraft.id} title={focusedSaveAction.reason} onClick={() => void saveDraftEdits(focusedDraft, { returnToQueue: true })} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">{focusedSaveAction.label}</SecondaryButton><SecondaryButton type="button" onClick={() => duplicateDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs">Duplicate</SecondaryButton><SecondaryButton type="button" disabled={busyId === focusedDraft.id || !publishingProviderRegistry.get(focusedDraft.provider).supportsCapability("schedulePost")} title="Creates a fresh unscheduled copy with the next free slot filled in. Nothing is scheduled until you confirm." onClick={() => void duplicateForNextSlot(focusedDraft)} className="min-h-10 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Duplicate for Next Slot</SecondaryButton><SecondaryButton type="button" onClick={goToQueue} className="min-h-10 px-4 py-2 text-xs">Back to Queue</SecondaryButton><button type="button" disabled={busyId === `delete:${focusedDraft.id}` || busyId === `cancel:${focusedDraft.id}`} title={focusedDraft.providerJobId && isScheduledPublishingStatus(draftStatus(focusedDraft)) ? "Cancels the Maven Social schedule first, then deletes the draft" : "Deletes this unscheduled draft"} onClick={() => void deleteDraft(focusedDraft)} className="min-h-10 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-[var(--ms-color-error)] disabled:cursor-not-allowed disabled:opacity-40">{busyId === `delete:${focusedDraft.id}` ? "Deleting..." : "Delete Draft"}</button></div>
                    <p className="mt-2 text-[10px] leading-5 text-[var(--ms-color-text-muted)]">{focusedHasPendingEdits ? "You have unsaved changes. " : "No unsaved changes. "}{scheduledEditPolicy(focusedDraft).scheduledOnProvider ? `Update Scheduled Post sends your changes to ${publishingProviderRegistry.get(focusedDraft.provider).name}; Reschedule or Cancel Scheduled Post change the delivery itself.` : "Save Draft keeps this post editable for later, Schedule sends it to your provider at the time you choose, and Publish Now posts it immediately."}</p>
                  </div>
-                 {scheduleDraftId === focusedDraft.id && <div className="flex flex-wrap items-end gap-3 rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-black/10 p-3">{scheduleIssueForDraft(focusedDraft) && <p role="alert" className="w-full text-[10px] text-[var(--ms-color-warning)]">{scheduleIssueForDraft(focusedDraft)}</p>}<ScheduleControls date={scheduleDate} time={scheduleTime} timezone={scheduleTimezone} onDateChange={setScheduleDate} onTimeChange={setScheduleTime} onTimezoneChange={setScheduleTimezone} labelPrefix="Schedule" /><SlotSuggestions slots={weeklySlots} onPick={applySlot} labelPrefix="Next free slots in this timezone" note={WEEKLY_SLOT_NOTE} /><SecondaryButton type="button" disabled={busyId === focusedDraft.id} onClick={() => scheduleDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs">{busyId === focusedDraft.id ? "Scheduling..." : "Confirm Schedule"}</SecondaryButton><button type="button" onClick={() => setScheduleDraftId(null)} className="min-h-10 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-white">Cancel</button></div>}
+                 {scheduleDraftId === focusedDraft.id && <div className="flex flex-wrap items-end gap-3 rounded-[var(--ms-radius-card-small)] border border-[var(--ms-color-border-subtle)] bg-black/10 p-3">{scheduleIssueForDraft(focusedDraft) && <p role="alert" className="w-full text-[10px] text-[var(--ms-color-warning)]">{scheduleIssueForDraft(focusedDraft)}</p>}<ScheduleControls date={scheduleDate} time={scheduleTime} timezone={scheduleTimezone} onDateChange={setScheduleDate} onTimeChange={setScheduleTime} onTimezoneChange={setScheduleTimezone} labelPrefix="Schedule" /><SlotSuggestions slots={weeklySlots} onPick={applySlot} labelPrefix="Next free slots in this timezone" note={WEEKLY_SLOT_NOTE} /><SecondaryButton type="button" disabled={busyId === focusedDraft.id} onClick={() => scheduleDraft(focusedDraft)} className="min-h-10 px-4 py-2 text-xs">{busyId === focusedDraft.id ? "Scheduling..." : focusedDraft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB ? "Approve and schedule" : "Confirm Schedule"}</SecondaryButton><button type="button" onClick={() => setScheduleDraftId(null)} className="min-h-10 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-white">Cancel</button></div>}
                 {!focusedDraft.platforms.length && <p className="text-[10px] text-[var(--ms-color-warning)]">Choose at least one connected account to publish or schedule.</p>}
               </div>
              ) : <div className="space-y-5"><WeeklyPlanPanel summary={composerWeekSummary} nextFreeSlot={nextFreeSlot} /><EmptyState title="Start a new post" description="Write a post, upload an image or video, or choose existing creative work." icon={<Icon type="asset" />} action={<div className="flex flex-wrap justify-center gap-2"><PrimaryButton type="button" onClick={createBlankDraft} className="min-h-9 px-4 py-2 text-xs">Create Post</PrimaryButton><SecondaryButton type="button" onClick={() => router.push(libraryPublishPath)} className="min-h-9 px-4 py-2 text-xs">Choose from Creative Library <Icon type="arrow" size={13} /></SecondaryButton></div>} /></div>}
@@ -1730,6 +1789,11 @@ export default function PublishingStudio() {
 
       {activeView === "calendar" && <WorkspaceSection title="Calendar" description="Scheduled posts by date and stored timezone.">
         <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <SecondaryButton type="button" disabled={hubCalendar.loading} onClick={() => setHubRefresh(n => n + 1)}>Refresh GHL schedules</SecondaryButton>
+            {hubCalendar.error ? <span role="alert">GHL sync failed. {hubCalendar.error} Showing saved schedules only.</span>
+              : <span role="status">{hubCalendar.loading || !hubCalendar.posts ? "Checking GHL schedules…" : "GHL schedules verified for the connected location."}</span>}
+          </div>
           <div className="flex items-center justify-between gap-3">
             <button type="button" aria-label="Previous month" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="rounded-[var(--ms-radius-button)] border border-[var(--ms-color-border-subtle)] px-3 py-2 text-[10px] text-[var(--ms-color-text-muted)] hover:text-white">Previous</button>
             <h3 aria-live="polite" className="text-sm font-semibold">{calendarMonthLabel}</h3>
@@ -1773,7 +1837,7 @@ export default function PublishingStudio() {
             </div>
           </div>
           <p role="status" className="text-[10px] text-[var(--ms-color-text-muted)]">{scheduleSyncedAt ? `Maven Social schedule last refreshed ${readableDate(scheduleSyncedAt, true)}.` : "Maven Social scheduled posts have not been refreshed in this browser yet."}</p>
-          {remoteHistoryError ? <p role="status" className="rounded-[var(--ms-radius-card-small)] border border-[rgba(212,168,88,0.24)] bg-[rgba(212,168,88,0.06)] px-3 py-2 text-[10px] leading-5 text-[var(--ms-color-gold-muted)]">Scheduled posts from Maven Social could not be refreshed, so this calendar shows only the schedule saved in this browser: {remoteHistoryError}</p> : !calendarMonthHasScheduled ? <p role="status" className="text-[10px] text-[var(--ms-color-text-muted)]">No scheduled posts in this month.</p> : null}
+          {remoteHistoryError ? <p role="status" className="rounded-[var(--ms-radius-card-small)] border border-[rgba(212,168,88,0.24)] bg-[rgba(212,168,88,0.06)] px-3 py-2 text-[10px] leading-5 text-[var(--ms-color-gold-muted)]">Scheduled posts from Maven Social could not be refreshed, so this calendar shows only the schedule saved in this browser: {remoteHistoryError}</p> : !hubCalendar.loading && !hubCalendar.error && !calendarMonthHasScheduled ? <p role="status" className="text-[10px] text-[var(--ms-color-text-muted)]">No scheduled posts in this month.</p> : null}
           {selectedCalendarDraft ? (() => {
             const provider = publishingProviderRegistry.get(selectedCalendarDraft.provider);
             const draftPlatforms = selectedCalendarDraft.provider === PUBLISHING_PROVIDER_IDS.ZERNIO ? ZERNIO_CONNECTION_CATALOG : LEGACY_PLATFORM_OPTIONS;
@@ -1789,7 +1853,7 @@ export default function PublishingStudio() {
                 {details.media ? <div className="h-16 w-24 shrink-0 overflow-hidden rounded border border-[var(--ms-color-border-subtle)]"><QueueMediaThumbnail media={publishingQueueMedia(details.media)} /></div> : null}
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
-                {actions.canEdit ? <SecondaryButton type="button" onClick={() => void editQueuedDraft(selectedCalendarDraft)} className="min-h-8 px-3 py-2 text-[10px]">Edit</SecondaryButton> : null}
+                {actions.canEdit && !selectedCalendarDraft.calendarOnly ? <SecondaryButton type="button" onClick={() => void editQueuedDraft(selectedCalendarDraft)} className="min-h-8 px-3 py-2 text-[10px]">Edit</SecondaryButton> : null}
                 {actions.canReschedule ? <SecondaryButton type="button" onClick={() => openCalendarReschedule(selectedCalendarDraft)} className="min-h-8 px-3 py-2 text-[10px]">Reschedule</SecondaryButton> : null}
                 {actions.canCancel ? <SecondaryButton type="button" disabled={busyId === `cancel:${selectedCalendarDraft.id}` || busyId === `delete:${selectedCalendarDraft.id}`} title="Cancels the scheduled delivery in Maven Social and keeps this draft for editing" onClick={() => void cancelScheduledDraft(selectedCalendarDraft)} className="min-h-8 px-3 py-2 text-[10px]">{busyId === `cancel:${selectedCalendarDraft.id}` ? "Cancelling..." : "Cancel Scheduled Post"}</SecondaryButton> : null}
                 <button type="button" onClick={() => setSelectedCalendarDraftId(null)} className="min-h-8 px-3 py-2 text-[10px] font-semibold text-[var(--ms-color-text-muted)]">Close</button>
@@ -1916,8 +1980,8 @@ export default function PublishingStudio() {
                     <p className="mt-1 text-[9px] text-[var(--ms-color-text-muted)]">{card.mediaCount ? `${card.mediaCount} attached ${card.mediaCount === 1 ? "media item" : "media items"} · ` : "No media attached · "}Updated {readableDate(draft.updatedAt, true)}</p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {(canEditDraft || editingInline) ? <SecondaryButton type="button" onClick={() => (editingInline ? setFocusedDraftId(null) : void editQueuedDraft(draft))} className="min-h-9 px-4 py-2 text-xs">{editingInline ? "Close Editor" : "Edit"}</SecondaryButton> : null}
-                      <SecondaryButton type="button" disabled={busyId === draft.id} onClick={() => openSchedule(draft)} className="min-h-9 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Schedule</SecondaryButton>
-                      <PrimaryButton type="button" disabled={busyId === draft.id || draft.platforms.length === 0 || !scheduledEditPolicy(draft).canPublishNow} title={!scheduledEditPolicy(draft).canPublishNow ? "Already scheduled in Maven Social. Reschedule or cancel it instead of publishing another copy." : undefined} onClick={() => void publishDraft(draft)} className="min-h-9 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Publish Now</PrimaryButton>
+                      <SecondaryButton type="button" disabled={busyId === draft.id || (draft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && draft.status !== PUBLISHING_STATUS.DRAFT)} onClick={() => openSchedule(draft)} className="min-h-9 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Schedule</SecondaryButton>
+                      <PrimaryButton type="button" disabled={draft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB || busyId === draft.id || draft.platforms.length === 0 || !scheduledEditPolicy(draft).canPublishNow} title={!scheduledEditPolicy(draft).canPublishNow ? "Already scheduled in Maven Social. Reschedule or cancel it instead of publishing another copy." : undefined} onClick={() => void publishDraft(draft)} className="min-h-9 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Publish Now</PrimaryButton>
                       {(editingInline || draftEdits[draft.id]) ? <SecondaryButton type="button" disabled={saveAction.disabled || busyId === draft.id} title={saveAction.reason} onClick={() => void saveDraftEdits(draft)} className="min-h-9 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">{saveAction.label}</SecondaryButton> : null}
                       <SecondaryButton type="button" disabled={busyId === draft.id || !provider.supportsCapability("schedulePost")} title="Creates a fresh unscheduled copy with the next free slot filled in and opens it for editing. Nothing is scheduled until you confirm." onClick={() => void duplicateForNextSlot(draft)} className="min-h-9 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">Duplicate for Next Slot</SecondaryButton>
                       {isScheduledPublishingStatus(card.status) && draft.providerJobId ? <SecondaryButton type="button" disabled={busyId === `cancel:${draft.id}` || busyId === `delete:${draft.id}`} title="Cancels the scheduled delivery in Maven Social and keeps this draft for editing" onClick={() => void cancelScheduledDraft(draft)} className="min-h-9 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40">{busyId === `cancel:${draft.id}` ? "Cancelling..." : "Cancel Scheduled Post"}</SecondaryButton> : null}
@@ -1926,7 +1990,7 @@ export default function PublishingStudio() {
                   </div>
                 </div>
 
-                {scheduleDraftId === draft.id && <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-[var(--ms-color-border-subtle)] pt-4">{scheduleIssueForDraft(draft) && <p role="alert" className="w-full text-[10px] text-[var(--ms-color-warning)]">{scheduleIssueForDraft(draft)}</p>}<ScheduleControls date={scheduleDate} time={scheduleTime} timezone={scheduleTimezone} onDateChange={setScheduleDate} onTimeChange={setScheduleTime} onTimezoneChange={setScheduleTimezone} labelPrefix={`Schedule ${draft.title || "draft"}`} /><SlotSuggestions slots={weeklySlots} onPick={applySlot} labelPrefix="Next free slots" note={WEEKLY_SLOT_NOTE} /><SecondaryButton type="button" disabled={busyId === draft.id} onClick={() => scheduleDraft(draft)} className="min-h-10 px-4 py-2 text-xs">{busyId === draft.id ? "Scheduling..." : "Confirm Schedule"}</SecondaryButton><button type="button" onClick={() => setScheduleDraftId(null)} className="min-h-10 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-white">Cancel</button></div>}
+                {scheduleDraftId === draft.id && <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-[var(--ms-color-border-subtle)] pt-4">{scheduleIssueForDraft(draft) && <p role="alert" className="w-full text-[10px] text-[var(--ms-color-warning)]">{scheduleIssueForDraft(draft)}</p>}<ScheduleControls date={scheduleDate} time={scheduleTime} timezone={scheduleTimezone} onDateChange={setScheduleDate} onTimeChange={setScheduleTime} onTimezoneChange={setScheduleTimezone} labelPrefix={`Schedule ${draft.title || "draft"}`} /><SlotSuggestions slots={weeklySlots} onPick={applySlot} labelPrefix="Next free slots" note={WEEKLY_SLOT_NOTE} /><SecondaryButton type="button" disabled={busyId === draft.id} onClick={() => scheduleDraft(draft)} className="min-h-10 px-4 py-2 text-xs">{busyId === draft.id ? "Scheduling..." : draft.provider === PUBLISHING_PROVIDER_IDS.GHL_HUB ? "Approve and schedule" : "Confirm Schedule"}</SecondaryButton><button type="button" onClick={() => setScheduleDraftId(null)} className="min-h-10 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ms-color-text-muted)] hover:text-white">Cancel</button></div>}
 
                 {editingInline && <div className="mt-5 grid gap-3 border-t border-[var(--ms-color-border-subtle)] pt-4 lg:grid-cols-[minmax(180px,0.4fr)_minmax(0,0.6fr)]">
                   <label className="block">

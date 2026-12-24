@@ -57,14 +57,15 @@ export class GhlHubPublishingProvider extends PublishingProvider {
     this.fetchFn = options.fetchFn || globalThis.fetch?.bind(globalThis);
     this.accountsUrl = options.accountsUrl || GHL_HUB_ACCOUNTS_URL;
     this.draftsUrl = options.draftsUrl || (options.accountsUrl?.replace(/accounts$/, "creator-drafts") ?? GHL_HUB_DRAFTS_URL);
+    this.schedulesUrl = options.schedulesUrl || this.draftsUrl.replace(/creator-drafts$/, "creator-schedules");
     this.timeoutMs = options.timeoutMs || 10000;
   }
 
-  // These methods edit the existing local composer draft; only sendDraft contacts GHL.
+  // Local composer changes never update the remote draft.
   createDraft(input) { return normalizePublishingDraft({ ...input, provider: this.id }); }
   updateDraft(input) { return this.createDraft({ ...input, updatedAt: new Date().toISOString() }); }
 
-  async sendDraft(draft, idempotencyKey) {
+  async reviewedPayload(draft) {
     if (draft.firstComment || draft.link) throw hubError("Add links and first comments to the reviewed caption before sending this draft.", "unsupported_draft_fields");
     if (!draft.platforms?.length) throw hubError("Choose at least one connected destination.", "missing_accounts");
     const accountIds = draft.platforms.map((platform) => {
@@ -104,16 +105,64 @@ export class GhlHubPublishingProvider extends PublishingProvider {
       if (!mime || !String(asset.url || "").startsWith("https://")) throw hubError("Each image or video needs a public HTTPS URL and supported MIME type.", "invalid_media");
       return { url: asset.url, type: mime };
     });
+    return { accountIds: [...new Set(accountIds)], content: draft.caption || "", media };
+  }
+
+  async sendDraft(draft, idempotencyKey) {
+    const payload = await this.reviewedPayload(draft);
     const response = await this.fetchFn(this.draftsUrl, {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ operation: "draft", accountIds: [...new Set(accountIds)], content: draft.caption || "", media }),
-      signal: AbortSignal.timeout(libraryIds.length ? Math.max(this.timeoutMs, 30_000) : this.timeoutMs),
+      body: JSON.stringify({ operation: "draft", ...payload }),
+      signal: AbortSignal.timeout(payload.media.length ? Math.max(this.timeoutMs, 30_000) : this.timeoutMs),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || data?.success !== true) throw hubError(data?.error || "GHL draft was not confirmed. Check Hub before retrying.", data?.code || "hub_draft_failed", response.status);
     if (!data.post?.id || data.post.status !== "draft") throw hubError("GHL did not confirm an unscheduled draft. Check Hub before retrying.", "hub_malformed_response");
     return data.post;
+  }
+
+  async scheduleRequest(options) {
+    let response;
+    try {
+      response = await this.fetchFn(this.schedulesUrl, {
+        ...options, credentials: "include", cache: "no-store", signal: AbortSignal.timeout(Math.max(45000, this.timeoutMs)),
+      });
+    } catch {
+      throw hubError("GHL schedule request failed or timed out. Refresh Calendar before retrying.", "hub_schedule_unconfirmed");
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.success !== true) {
+      throw hubError(data?.error || "Could not verify the GHL schedule. Check your Hub session.", "hub_schedule_failed", response.status);
+    }
+    return data;
+  }
+
+  async schedulePost(draft, { approved = false } = {}) {
+    if (approved !== true || draft.provider !== this.id || !draft.providerJobId || draft.status !== PUBLISHING_STATUS.DRAFT) {
+      throw hubError("Approve a saved GHL draft before scheduling.", "approval_required");
+    }
+    const instant = Date.parse(draft.scheduledAt);
+    if (!Number.isFinite(instant) || instant < Date.now() + 60000) throw hubError("Choose a time at least one minute ahead.", "invalid_schedule");
+    const payload = await this.reviewedPayload(draft);
+    const { post } = await this.scheduleRequest({
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ operation: "schedule", approved: true, postId: draft.providerJobId,
+        scheduledTime: new Date(instant).toISOString(), timezone: draft.timezone, ...payload }),
+    });
+    if (post?.id !== draft.providerJobId || post.status !== "scheduled" || Date.parse(post.scheduledTime) !== instant
+        || post.timezone !== draft.timezone || !Array.isArray(post.accountIds) || post.accountIds.length !== payload.accountIds.length
+        || !payload.accountIds.every(id => post.accountIds.includes(id))) {
+      throw hubError("GHL did not confirm the selected draft, time and destinations. Refresh Calendar.", "hub_schedule_unconfirmed");
+    }
+    return { providerJobId: post.id, status: PUBLISHING_STATUS.SCHEDULED, scheduledAt: post.scheduledTime };
+  }
+
+  // Location schedules are a read-only calendar overlay, never editable queue drafts.
+  async getHubSchedules() {
+    const { posts } = await this.scheduleRequest({ method: "GET" });
+    if (!Array.isArray(posts)) throw hubError("Hub returned an invalid calendar.", "hub_schedule_invalid");
+    return posts;
   }
 
   async getConnectedAccounts() {

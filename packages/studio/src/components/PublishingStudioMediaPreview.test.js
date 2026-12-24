@@ -4,6 +4,18 @@ import test from "node:test";
 
 const source = readFileSync(new URL("./PublishingStudio.jsx", import.meta.url), "utf8");
 
+test("composer and queue offer scheduling on Hub drafts while immediate publishing stays blocked", () => {
+  for (const target of ["focusedDraft", "draft"]) {
+    const buttons = source.match(/<(?:Secondary|Primary)Button [^]*?<\/(?:Secondary|Primary)Button>/g);
+    const schedule = buttons.find(button => button.includes("openSchedule(" + target + ")") && button.includes(">Schedule<"));
+    assert.ok(schedule?.includes(target + ".provider === PUBLISHING_PROVIDER_IDS.GHL_HUB && " + target + ".status !== PUBLISHING_STATUS.DRAFT"));
+    const publish = buttons.find(button => button.includes("publishDraft(" + target + ")"));
+    assert.ok(publish?.includes("disabled={" + target + ".provider === PUBLISHING_PROVIDER_IDS.GHL_HUB ||"));
+    assert.ok(source.includes("scheduleDraftId === " + target + ".id &&"));
+  }
+  assert.equal(source.match(/"Approve and schedule"/g)?.length, 2);
+});
+
 test("every publishing preview surface renders the shared thumbnail/poster component", () => {
   // Library picker, "Choose creative work" grid, composer Live Preview, and Calendar detail panel.
   assert.match(source, /<QueueMediaThumbnail media=\{publishingQueueMedia\(entry\.asset\)\} \/>/);

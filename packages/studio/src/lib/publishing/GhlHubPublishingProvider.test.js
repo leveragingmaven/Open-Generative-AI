@@ -224,7 +224,8 @@ test("GHL draft submits reviewed content without publishing or scheduling", asyn
   }});
   const draft = provider.createDraft({ id: "local-1", caption: "Approved copy", platforms: ["facebook"], accountIds: { facebook: "fb-1" }, assets: [{ url: "https://cdn.test/image.png", type: "image" }] });
   assert.equal(provider.supportsCapability("publishNow"), false);
-  assert.equal(provider.supportsCapability("schedulePost"), false);
+  assert.equal(provider.supportsCapability("schedulePost"), true);
+  await assert.rejects(provider.schedulePost(draft), /Approve a saved GHL draft/);
   const post = await provider.sendDraft(draft, "approved:1");
   assert.equal(post.id, "ghl-1");
   assert.equal(request.url, GHL_HUB_DRAFTS_URL);

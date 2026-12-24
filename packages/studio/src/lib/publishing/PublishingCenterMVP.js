@@ -105,7 +105,10 @@ export class PublishingCenterMVP {
     const fields = (item) => JSON.stringify([item.caption, item.assets, item.assetIds || [], item.platforms, item.accountIds, item.firstComment, item.link]);
     if (submission && fields(submission.draft) !== fields(approved)) throw new Error("This draft already has a submitted snapshot. Check GHL first; duplicate the local draft to submit revised content.");
     if (!submission) {
-      submission = { key: campaignApproved ? `draft:${draft.id}` : `draft:${globalThis.crypto.randomUUID()}`, draft: approved };
+      // A lost local save or a second device must replay the same Hub creation.
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(draft.id));
+      const stableId = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      submission = { key: campaignApproved ? `draft:${draft.id}` : `draft:${stableId}`, draft: approved };
       this.storage.setItem(key, JSON.stringify(submission));
     }
     const post = await this.providerForDraft(draft).sendDraft(submission.draft, submission.key);
@@ -194,9 +197,9 @@ export class PublishingCenterMVP {
   /**
    * Schedule a draft for publishing
    */
-  async scheduleDraft(draftId, scheduledAt, timezone = "UTC") {
+  async scheduleDraft(draftId, scheduledAt, timezone = "UTC", approval = {}) {
     if (this.scheduleInFlight.has(draftId)) return this.scheduleInFlight.get(draftId);
-    const pending = this.submitScheduleDraft(draftId, scheduledAt, timezone);
+    const pending = this.submitScheduleDraft(draftId, scheduledAt, timezone, approval);
     this.scheduleInFlight.set(draftId, pending);
     try {
       return await pending;
@@ -205,7 +208,7 @@ export class PublishingCenterMVP {
     }
   }
 
-  async submitScheduleDraft(draftId, scheduledAt, timezone) {
+  async submitScheduleDraft(draftId, scheduledAt, timezone, approval = {}) {
     const drafts = readPublishingDrafts(this.storage);
     const draft = drafts.find(d => d.id === draftId);
     
@@ -230,7 +233,21 @@ export class PublishingCenterMVP {
     };
 
     let result;
-    if (scheduledDraft.providerJobId && [PUBLISHING_STATUS.SCHEDULED, PUBLISHING_STATUS.QUEUED].includes(draft.status)) {
+    if (provider.id === PUBLISHING_PROVIDER_IDS.GHL_HUB) {
+      if (!approval.approved || !draft.providerJobId || (draft.id.startsWith("campaign-") && !approval.campaignApproved)) {
+        throw new Error("Review and approve the GHL draft before scheduling.");
+      }
+      const reviewed = { ...scheduledDraft, caption: captionWithHashtags(draft.caption, draft.hashtags) };
+      if (approval.campaignApproved) {
+        if (reviewed.link && !reviewed.caption.includes(reviewed.link)) reviewed.caption += "\n\n" + reviewed.link;
+        reviewed.link = "";
+        reviewed.firstComment = "";
+      }
+      result = await provider.schedulePost(reviewed, { approved: approval.approved });
+      if (result?.status !== PUBLISHING_STATUS.SCHEDULED || result.providerJobId !== draft.providerJobId) {
+        throw new Error("GHL did not confirm this draft. Refresh Calendar before retrying.");
+      }
+    } else if (scheduledDraft.providerJobId && [PUBLISHING_STATUS.SCHEDULED, PUBLISHING_STATUS.QUEUED].includes(draft.status)) {
       if (!provider.supportsCapability("reschedulePost")) {
         throw new UnsupportedPublishingCapabilityError("reschedulePost", provider.id);
       }
