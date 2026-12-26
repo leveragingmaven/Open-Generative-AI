@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useActiveCampaign } from "../lib/campaigns/CampaignContext.js";
 import { CampaignStore } from "../lib/campaigns/CampaignStore.js";
 import { MemoryStorageAdapter } from "../lib/intelligence/MemoryStorageAdapter.js";
-import { getCurrentCreatorOsKnowledgePack } from "../lib/intelligence/creatorOsKnowledgePackService.js";
+import { getCurrentCreatorOsKnowledgePack, offerDocuments } from "../lib/intelligence/creatorOsKnowledgePackService.js";
 import { CAMPAIGN_STATUS_LABELS, CAMPAIGN_STATUS_STYLES } from "../lib/campaigns/campaignStatus.js";
 
 function readMemories() {
@@ -62,22 +62,22 @@ function frameworkMemories(frameworks) {
 
 function hubMemories(pack) {
   const blueprint = pack?.domains?.ip?.authorityBlueprint;
-  const brand = extractBlueprintSection(blueprint, "Brand DNA");
-  const voice = extractBlueprintSection(blueprint, "Voice Foundation");
+  const brand = pack?.domains?.brand || extractBlueprintSection(blueprint, "Brand DNA");
+  const voice = pack?.domains?.voice || extractBlueprintSection(blueprint, "Voice Foundation");
   const audience = hasContent(pack?.domains?.audience)
     ? knowledgeMemory("mavensync-audience", "audience", pack.domains.audience)
     : (() => {
       const section = extractBlueprintSection(blueprint, "Audience");
       return section ? knowledgeMemory("mavensync-audience", "audience", section) : [];
     })();
-  const offer = pack?.domains?.offer;
 
   return {
     brand: brand ? knowledgeMemory("mavensync-brand-dna", "brand", brand, { section: "## Brand DNA" }) : [],
     voice: voice ? knowledgeMemory("mavensync-voice-foundation", "voice", voice, { section: "## Voice Foundation" }) : [],
-    offer: hasContent(offer)
-      ? knowledgeMemory("mavensync-current-offer", "offer", offer)
-      : [],
+    offer: offerDocuments(pack).map(({ label, value, approved }) => ({
+      ...knowledgeMemory("mavensync-" + label, "offer", value, { label })[0],
+      approved,
+    })),
     audience,
     authority: hasContent(pack?.domains?.authority)
       ? knowledgeMemory("mavensync-authority", "authority", pack.domains.authority)
@@ -131,7 +131,12 @@ function MemoryList({ memories }) {
     <ul className="mt-3 space-y-2">
       {memories.map((memory) => (
         <li key={memory.id} className="rounded-lg border border-white/[0.06] bg-black/20 px-3 py-2">
-          {memory.type === "frameworks" && memory.value && typeof memory.value === "object" && !Array.isArray(memory.value) ? (
+          {memory.type === "offer" && memory.metadata?.label ? (
+            <details>
+              <summary className="cursor-pointer text-xs text-[#E5E5E5]">{memory.metadata.label}</summary>
+              <p className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-[#E5E5E5]">{formatValue(memory.value)}</p>
+            </details>
+          ) : memory.type === "frameworks" && memory.value && typeof memory.value === "object" && !Array.isArray(memory.value) ? (
             <>
               <p className="text-xs font-medium leading-relaxed text-[#E5E5E5]">{memory.value.title}</p>
               {memory.value.summary ? <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-[#B5B5B5]">{memory.value.summary}</p> : null}

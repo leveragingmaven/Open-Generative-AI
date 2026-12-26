@@ -17,6 +17,20 @@ function clone(value) {
   return value;
 }
 
+export function offerDocuments(pack) {
+  const selected = pack?.offers?.selectedOfferId;
+  const current = selected && pack.offers.active?.find(item => item?.id === selected);
+  const documents = [];
+  function add(label, value, approved) {
+    if (!hasContent(value) || documents.some(doc => doc.value === value)) return;
+    documents.push({ label, value, approved });
+  }
+  add("Offer Foundation", pack?.domains?.offerFoundation, true);
+  add("Selected offer", current?.content, false);
+  add("Brand DNA summary", pack?.domains?.offer, false);
+  return documents;
+}
+
 function normalizeArray(value) {
   return Array.isArray(value) ? value.map(clone) : [];
 }
@@ -97,7 +111,7 @@ export async function getCurrentCreatorOsKnowledgePack({ fetchImpl = globalThis.
     if (response === timeoutMarker) return null;
     if (!response?.ok) return null;
     const payload = await response.json();
-    return normalizeHubKnowledgePack(payload?.pack ?? payload);
+    return normalizeHubKnowledgePack(payload && Object.hasOwn(payload, "pack") ? payload.pack : payload);
   } catch {
     return null;
   } finally {

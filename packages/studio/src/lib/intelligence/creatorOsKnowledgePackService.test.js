@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   getCurrentCreatorOsKnowledgePack,
   normalizeHubKnowledgePack,
+  offerDocuments,
   prepareKnowledgePackRequest,
 } from "./creatorOsKnowledgePackService.js";
 import { KnowledgeContextRouter } from "./KnowledgeContextRouter.js";
@@ -50,6 +51,21 @@ test("preserves a non-empty V3 audience domain during normalization", () => {
   const normalized = normalizeHubKnowledgePack({ ...hubPack, domains: { audience } });
 
   assert.deepEqual(normalized.domains.audience, audience);
+});
+
+test("offer card keeps the selected document separate from approval and the DNA projection", () => {
+  const content = "Full offer\n" + "x".repeat(7100) + "\nFinal section";
+  const pack = normalizeHubKnowledgePack({ ...hubPack, currentOffer: { id: "selected", content }, domains: { offer: "Summary" } });
+  assert.deepEqual(offerDocuments(pack), [
+    { label: "Selected offer", value: content, approved: false },
+    { label: "Brand DNA summary", value: "Summary", approved: false },
+  ]);
+  pack.domains.offerFoundation = content;
+  assert.deepEqual(offerDocuments(pack).map(d => d.approved), [true, false]);
+  pack.domains.offerFoundation = "Separate approved text";
+  assert.equal(offerDocuments(pack).length, 3);
+  pack.offers.selectedOfferId = "different";
+  assert.ok(!offerDocuments(pack).some(d => d.value === content));
 });
 
 test("preserves a non-empty V4 offer domain during normalization", () => {
@@ -119,6 +135,9 @@ test("retrieves and normalizes the production response envelope", async () => {
 
 test("no pack and retrieval failure preserve the existing no-knowledge behavior", async () => {
   assert.equal(normalizeHubKnowledgePack(null), null);
+  assert.equal(await getCurrentCreatorOsKnowledgePack({
+    fetchImpl: async () => ({ ok: true, async json() { return { success: true, pack: null }; } }),
+  }), null);
   assert.equal(await getCurrentCreatorOsKnowledgePack({
     fetchImpl: async () => ({ ok: false, async json() { return hubPack; } }),
   }), null);
