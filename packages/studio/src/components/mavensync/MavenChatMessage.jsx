@@ -1,3 +1,5 @@
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import React from "react";
 import { Sparkles, User, FileText, Check } from "lucide-react";
 
@@ -16,7 +18,9 @@ export function MavenChatMessage({ message, onActionClick, renderContent, varian
       const custom = renderContent(message);
       if (custom != null) return custom;
     }
-    return <div className="whitespace-pre-wrap">{message.content}</div>;
+    return isAI && typeof message.content==="string"
+      ? <div className="prose prose-invert max-w-none [overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{message.content}</ReactMarkdown></div>
+      : <div className="whitespace-pre-wrap">{message.content}</div>;
   };
 
   return (

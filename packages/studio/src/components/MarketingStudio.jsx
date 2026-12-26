@@ -902,7 +902,7 @@ export default function MarketingStudio({ apiKey, droppedFiles, onFilesHandled, 
           more creation controls (Product/Avatar/References + Format/Avatar/Ratio/
           Resolution/Duration/Generate), so the creation workspace sits on the RIGHT
           (60%) and gets the horizontal room, while the canvas preview takes the LEFT (40%). */}
-      <div className={`flex-1 min-h-0 w-full grid grid-cols-1 lg:grid-cols-12 gap-6 relative overflow-hidden px-2 pb-4 ${styles.workbench}`}>
+      <div className={`flex-1 min-h-0 w-full grid grid-cols-1 lg:grid-cols-12 gap-6 relative overflow-y-auto px-2 pb-4 ${styles.workbench}`}>
         {/* LEFT: 40% Canvas Results — MavenSync Canvas */}
         <div className={`lg:col-span-5 h-full min-h-0 ${styles.output}`}>
           <MavenCanvas
@@ -1048,7 +1048,7 @@ export default function MarketingStudio({ apiKey, droppedFiles, onFilesHandled, 
         </div>
 
         {/* RIGHT: 60% Chat / Creation Workspace — MavenSync Assistant */}
-        <div className={`lg:col-span-7 h-full min-h-0 ${styles.creation}`}>
+        <div className={`lg:col-span-7 min-w-0 ${styles.creation}`}>
           <MavenChat
             title="Marketing Studio"
             messages={chatMessages}

@@ -71,14 +71,7 @@
   box-shadow: none;
 }
 .canvas > div:last-child { padding: 16px; min-height: 0; }
-.studio .messages {
-  flex: 0 1 auto;
-  max-height: 180px;
-  min-height: 0;
-  padding: 14px 16px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
+.studio .messages { padding: 14px 16px; }
 .studio .messages:empty { display: none; }
 .studio .composer {
   flex-shrink: 0;
@@ -92,7 +85,7 @@
 .composer:focus-within {
   border-color: var(--ms-color-pink-primary);
 }
-.studio .chat { overflow-y: auto; scrollbar-width: thin; }
+.studio .chat { height: auto; overflow: visible; }
 .composer form > div > div:first-child {
   padding: 0 0 12px;
   gap: 8px;

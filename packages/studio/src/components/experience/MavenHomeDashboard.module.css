@@ -665,9 +665,6 @@
 .transcript {
   flex: 1;
   min-height: 0;
-  max-height: calc(100vh - 230px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding: 18px 18px 12px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,.12) transparent;
@@ -835,7 +832,7 @@
   .welcome h1 { max-width: 390px; font-size: clamp(21px, 6vw, 28px); }
   .welcome p { max-width: 350px; font-size: 11px; }
   .chatWorkspace { min-height: calc(100vh - 76px); }
-  .transcript { max-height: calc(100vh - 210px); }
+
   .composerDock { bottom: 0; padding: 10px 10px max(10px, env(safe-area-inset-bottom)); }
   .composer { padding: 10px 9px 8px; border-radius: 17px; }
   .composerInputRow { padding: 2px 5px 9px; }

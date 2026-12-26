@@ -1,3 +1,4 @@
+import { SelectedHubOffer } from "../mavensync/SelectedHubOffer.jsx";
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -320,7 +321,7 @@ export default function MavenHomeDashboard({ apiKey = null, onOpenSettings }) {
   const attachmentInputRef = useRef(null);
   const sessionCreationRef = useRef(null);
   const moreRef = useRef(null);
-  const transcriptRef = useRef(null);
+  const [expandedSession,setExpandedSession]=useState(null);
   const composerInputRef = useRef(null);
 
   useEffect(() => {
@@ -661,11 +662,6 @@ export default function MavenHomeDashboard({ apiKey = null, onOpenSettings }) {
     textarea.style.height = `${Math.min(textarea.scrollHeight, 192)}px`;
   }, [mavenMessage, hasMavenConversation]);
 
-  useEffect(() => {
-    const transcript = transcriptRef.current;
-    if (transcript) transcript.scrollTop = transcript.scrollHeight;
-  }, [mavenMessages, mavenBusy]);
-
   const startNewChat = () => {
     if (mavenBusy || attachments.some((attachment) => attachment.status === "uploading")) return;
     if (mavenSessionId) {
@@ -710,7 +706,7 @@ export default function MavenHomeDashboard({ apiKey = null, onOpenSettings }) {
   };
 
   const focusCurrentChat = () => {
-    transcriptRef.current?.scrollTo({ top: transcriptRef.current.scrollHeight, behavior: "smooth" });
+
     composerInputRef.current?.focus();
   };
 
@@ -987,9 +983,11 @@ export default function MavenHomeDashboard({ apiKey = null, onOpenSettings }) {
               <p>Bring an idea, a question, or a half-formed thought. We’ll shape it together.</p>
             </div>
           ) : (
-            <div ref={transcriptRef} className={styles.transcript} role="log" aria-live="polite" tabIndex={0} aria-label="Conversation history">
+            <div className={styles.transcript} role="log" aria-live="polite" tabIndex={0} aria-label="Conversation history">
               <div className={styles.transcriptInner}>
-                {mavenMessages.map((message, index) => (
+                <SelectedHubOffer />
+                {mavenMessages.length>8 && <button type="button" aria-expanded={expandedSession===mavenSessionId} className="py-2 underline" onClick={()=>setExpandedSession(expandedSession===mavenSessionId ? null : mavenSessionId)}>{expandedSession===mavenSessionId ? "Hide earlier messages" : "Show earlier messages"}</button>}
+                {mavenMessages.map((message, index) => index<mavenMessages.length-8 && expandedSession!==mavenSessionId ? null : (
                   <MavenBubble key={`${index}-${message.role}`} message={message}
                     streaming={mavenBusy && index === mavenMessages.length - 1 && message.role === "assistant"}
                     previousPrompt={index > 0 && mavenMessages[index - 1].role === "user" ? mavenMessages[index - 1].content : ""}

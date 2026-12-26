@@ -1,4 +1,5 @@
-import React, { useRef, useEffect } from "react";
+import { SelectedHubOffer } from "./SelectedHubOffer.jsx";
+import React, { useState } from "react";
 import { Sparkles, RefreshCw } from "lucide-react";
 import { MavenChatMessage } from "./MavenChatMessage";
 import { MavenComposer } from "./MavenComposer";
@@ -31,18 +32,12 @@ export function MavenChat({
   onAttach,
   accent = "gold",
 }) {
-  const scrollRef = useRef(null);
   const flat = variant === "flat";
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [messages, isProcessing]);
+  const [expanded,setExpanded]=useState(false);
 
   return (
     <div
-      className={`flex flex-col h-full overflow-hidden ${
+      className={`flex flex-col min-w-0 ${
         flat
           ? "bg-transparent"
           : "bg-transparent border-l border-[#252B3B]/60"
@@ -77,12 +72,11 @@ export function MavenChat({
 
       {/* Messages Scroll Area */}
       <div
-        ref={scrollRef}
-        className={`${
-          flat ? "flex-1 px-4 py-3 overflow-y-auto space-y-4 overflow-x-hidden [scrollbar-width:thin] [scrollbar-color:rgba(99,110,132,0.4)_transparent]" : "flex-1 p-4 overflow-y-auto space-y-4"
-        } ${messagesClassName}`}
+        className={`min-w-0 [overflow-wrap:anywhere] space-y-4 px-4 py-3 ${messagesClassName}`}
       >
-        {messages.map((msg) => (
+        <SelectedHubOffer />
+        {messages.length>8 && <button type="button" aria-expanded={expanded} className="underline py-2" onClick={()=>setExpanded(!expanded)}>{expanded ? "Hide earlier messages" : "Show "+(messages.length-8)+" earlier messages"}</button>}
+        {messages.slice(expanded ? 0 : -8).map((msg) => (
           <MavenChatMessage
             key={msg.id}
             message={msg}

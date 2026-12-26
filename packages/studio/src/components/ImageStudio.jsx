@@ -1606,16 +1606,16 @@ export default function ImageStudio({
 
   // ── Render ───────────────────────────────────────────────────────────────
 return (
-    <div className="w-full h-full grid grid-cols-1 lg:grid-cols-12 gap-6 relative overflow-hidden">
+    <div className="w-full h-full grid grid-cols-1 lg:grid-cols-12 gap-6 relative overflow-y-auto">
       {/* LEFT: 35% Chat Workspace — MavenSync Assistant */}
-      <div className="lg:col-span-4 h-full min-h-0 order-1">
+      <div className="lg:col-span-4 min-w-0 order-1">
         <MavenChat
           title="Image Studio"
           messages={chatMessages}
           onSendMessage={handleGenerate}
           onResetChat={resetToPrompt}
           isProcessing={generating}
-          className="h-full"
+          className="min-w-0"
           placeholder={placeholderText}
           value={prompt}
           onValueChange={setPrompt}

@@ -2094,10 +2094,10 @@ const composerPreviews = (
   return (
     <div
       ref={containerRef}
-      className="w-full h-full grid grid-cols-1 lg:grid-cols-12 gap-6 relative overflow-hidden bg-app-bg"
+      className="w-full h-full grid grid-cols-1 lg:grid-cols-12 gap-6 relative overflow-y-auto bg-app-bg"
     >
       {/* LEFT: 35% Chat Workspace — MavenSync Assistant */}
-      <div className="lg:col-span-4 h-full min-h-0">
+      <div className="lg:col-span-4 min-w-0">
         {/* Paperclip (composer attach): plain reference image for the normal I2V path */}
         <input
           ref={paperclipImageInputRef}
@@ -2112,7 +2112,7 @@ const composerPreviews = (
           onSendMessage={handleGenerate}
           onResetChat={handleNewPrompt}
           isProcessing={generating}
-          className="h-full"
+          className="min-w-0"
           placeholder={promptPlaceholder}
           value={prompt}
           onValueChange={setPrompt}
@@ -2121,7 +2121,6 @@ composerControls={composerGenerationControls}
           previews={composerPreviews}
           mediaActions={composerMediaActions}
           allowEmptySubmit
-          messagesClassName="max-h-[40%] min-h-0"
           composerClassName="shrink-0 min-w-0"
           accent="pink"
         />

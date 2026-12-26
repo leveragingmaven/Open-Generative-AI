@@ -1,3 +1,4 @@
+import { SelectedHubOffer } from "./mavensync/SelectedHubOffer.jsx";
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
@@ -241,7 +242,7 @@ export default function AgentStudio({ apiKey, isHeaderVisible, onToggleHeader })
   const [specialty, setSpecialty] = useState("");
   const [draftProfile, setDraftProfile] = useState(null);
   const [editAgent, setEditAgent] = useState(null);
-  const scrollRef = useRef(null);
+  const [expandedChat,setExpandedChat]=useState(null);
 
   const refresh = useCallback(() => {
     setAgents(listAgents());
@@ -310,10 +311,6 @@ export default function AgentStudio({ apiKey, isHeaderVisible, onToggleHeader })
   useEffect(() => {
     if (twinId) setActiveAgentTwinId(twinId);
   }, [twinId]);
-
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [openChat?.chatId, sending]);
 
   const remoteTemplates = useMemo(
     () => [...remoteFeeds.templates.records, ...remoteFeeds.featured.records],
@@ -431,7 +428,7 @@ export default function AgentStudio({ apiKey, isHeaderVisible, onToggleHeader })
     const agentSuggestions = Array.isArray(openAgent.initialSuggestions) ? openAgent.initialSuggestions : [];
     const agentMessages = openConversation ? getAgentMessages(openConversation.id) : [];
     return (
-      <div className="ms-creative-studio h-full flex flex-col bg-[#030303] text-white">
+      <div className="ms-creative-studio h-full overflow-y-auto flex flex-col bg-[#030303] text-white">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/5 bg-black/40 px-4 py-3 sm:px-5">
           <div className="flex items-center gap-4 min-w-0">
             <button
@@ -462,7 +459,7 @@ export default function AgentStudio({ apiKey, isHeaderVisible, onToggleHeader })
           </div>
         </div>
 
-        <div ref={scrollRef} className="custom-scrollbar flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <div className="flex-1 shrink-0 [overflow-wrap:anywhere] px-4 py-4 sm:px-5">
           {!openConversation ? (
             <div className="h-full flex flex-col items-center justify-center gap-4 text-center">
               <AgentAvatar agent={openAgent} className="h-16 w-16 rounded-2xl" />
@@ -521,7 +518,9 @@ export default function AgentStudio({ apiKey, isHeaderVisible, onToggleHeader })
                     )}
                   </div>
                 )}
-                {agentMessages.map((msg, i) => {
+                <SelectedHubOffer />
+                {agentMessages.length>8 && <button type="button" aria-expanded={expandedChat===openChat.chatId} className="py-2 underline" onClick={()=>setExpandedChat(expandedChat===openChat.chatId ? null : openChat.chatId)}>{expandedChat===openChat.chatId ? "Hide earlier messages" : "Show earlier messages"}</button>}
+                {agentMessages.slice(expandedChat===openChat.chatId ? 0 : -8).map((msg, i) => {
                   const isAssistant = msg.role === "assistant";
                   return (
                     <div key={msg.id || i} className={`flex ${isAssistant ? "justify-start" : "justify-end"}`}>
