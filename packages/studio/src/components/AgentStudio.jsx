@@ -1,5 +1,5 @@
-import { SelectedHubOffer } from "./mavensync/SelectedHubOffer.jsx";
 "use client";
+import { SelectedHubOffer } from "./mavensync/SelectedHubOffer.jsx";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import ReactMarkdown from "react-markdown";

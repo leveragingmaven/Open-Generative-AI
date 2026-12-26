@@ -1,5 +1,5 @@
-import { SelectedHubOffer } from "../mavensync/SelectedHubOffer.jsx";
 "use client";
+import { SelectedHubOffer } from "../mavensync/SelectedHubOffer.jsx";
 
 import { useEffect, useRef, useState } from "react";
 import { uploadFile } from "../../lib/providers/ProviderRegistry.js";
